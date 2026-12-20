@@ -108,9 +108,9 @@ sed -i "s/^user = \"_greetd\"/user = \"$(id -un _greetd 2>/dev/null || echo gree
 systemctl enable greetd.service NetworkManager.service claude-chrome-setup.service systemd-timesyncd.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target
 systemctl mask motd-news.timer >/dev/null 2>&1 || true
-# l'écran de connexion (cage) a besoin de l'écran et du clavier
+# ecran de connexion (cage) : acces a l ecran et au clavier
 usermod -aG video,render,input "$(id -un _greetd 2>/dev/null || echo greeter)" 2>/dev/null || true
-# démarrage plus rapide : on n'attend pas le réseau
+# demarrage plus rapide : pas d attente du reseau
 systemctl mask NetworkManager-wait-online.service systemd-networkd-wait-online.service >/dev/null 2>&1 || true
 systemctl enable ufw.service power-profiles-daemon.service >/dev/null 2>&1 || true
 printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
