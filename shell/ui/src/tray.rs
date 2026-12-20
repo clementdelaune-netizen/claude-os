@@ -1,0 +1,306 @@
+//! Zone système : Wi-Fi, volume, horloge.
+use claude_core::{clock, volume, wifi};
+use gtk::glib;
+use gtk::prelude::*;
+
+use crate::{util, ShellRef};
+
+pub fn build(_sh: &ShellRef) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    b.add_css_class("tray");
+    b.append(&wifi_button());
+    b.append(&volume_button());
+    b.append(&clock_button());
+    b
+}
+
+fn tray_button(icon: &str, tip: &str) -> (gtk::MenuButton, gtk::Image) {
+    let mb = gtk::MenuButton::new();
+    mb.add_css_class("tray-item");
+    mb.set_direction(gtk::ArrowType::Up);
+    let img = gtk::Image::from_icon_name(icon);
+    img.set_pixel_size(20);
+    mb.set_child(Some(&img));
+    mb.set_tooltip_text(Some(tip));
+    (mb, img)
+}
+
+fn panel(title: &str) -> (gtk::Popover, gtk::Box) {
+    let pop = gtk::Popover::new();
+    pop.add_css_class("panel");
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    v.set_margin_top(10);
+    v.set_margin_bottom(10);
+    v.set_margin_start(10);
+    v.set_margin_end(10);
+    let t = gtk::Label::new(Some(title));
+    t.add_css_class("panel-title");
+    t.set_halign(gtk::Align::Start);
+    v.append(&t);
+    pop.set_child(Some(&v));
+    (pop, v)
+}
+
+fn signal_icon(s: u8) -> &'static str {
+    match s {
+        0..=24 => "network-wireless-signal-weak-symbolic",
+        25..=49 => "network-wireless-signal-ok-symbolic",
+        50..=74 => "network-wireless-signal-good-symbolic",
+        _ => "network-wireless-signal-excellent-symbolic",
+    }
+}
+
+fn wifi_scan() -> Option<Vec<wifi::Network>> {
+    util::output(&["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]).map(|o| wifi::parse_nmcli(&o))
+}
+
+fn wifi_button() -> gtk::MenuButton {
+    let (mb, img) = tray_button("network-wireless-offline-symbolic", "Wi-Fi");
+    let (pop, v) = panel("Wi-Fi");
+    let list = gtk::ListBox::new();
+    list.add_css_class("net-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let scroll = gtk::ScrolledWindow::builder().min_content_height(240).max_content_height(320).propagate_natural_height(true).min_content_width(300).child(&list).build();
+    let status = gtk::Label::new(None);
+    status.add_css_class("dim");
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    v.append(&scroll);
+    v.append(&status);
+    let more = gtk::Button::with_label("Paramètres réseau avancés…");
+    more.add_css_class("flat");
+    more.connect_clicked(|_| util::spawn_str(&["nm-connection-editor"]));
+    v.append(&more);
+    mb.set_popover(Some(&pop));
+
+    let refresh = {
+        let (list, status, img, pop) = (list.clone(), status.clone(), img.clone(), pop.clone());
+        std::rc::Rc::new(move || {
+            let (list, status, img, pop) = (list.clone(), status.clone(), img.clone(), pop.clone());
+            util::run_async(wifi_scan, move |res| {
+                while let Some(c) = list.first_child() { list.remove(&c); }
+                match res {
+                    None => {
+                        img.set_icon_name(Some("network-wireless-offline-symbolic"));
+                        status.set_text("Wi-Fi indisponible (aucune carte détectée ou service arrêté).");
+                    }
+                    Some(nets) if nets.is_empty() => {
+                        img.set_icon_name(Some("network-wireless-offline-symbolic"));
+                        status.set_text("Aucun réseau trouvé.");
+                    }
+                    Some(nets) => {
+                        status.set_text("");
+                        img.set_icon_name(Some(nets.iter().find(|n| n.active).map(|n| signal_icon(n.signal)).unwrap_or("network-wireless-offline-symbolic")));
+                        for n in nets {
+                            list.append(&net_row(&n, &status, &pop));
+                        }
+                    }
+                }
+            });
+        })
+    };
+    refresh();
+    {
+        let refresh = refresh.clone();
+        pop.connect_show(move |_| refresh());
+    }
+    {
+        let (refresh, pop) = (refresh.clone(), pop.clone());
+        let mut n = 0u32;
+        glib::timeout_add_seconds_local(10, move || {
+            n += 1;
+            // panneau ouvert : toutes les 10 s ; fermé : toutes les 60 s (pour l'icône)
+            if pop.is_visible() || n % 6 == 0 { refresh(); }
+            glib::ControlFlow::Continue
+        });
+    }
+    mb
+}
+
+fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &gtk::Popover) -> gtk::Box {
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    row.add_css_class("net-row");
+    let ic = gtk::Image::from_icon_name(signal_icon(n.signal));
+    row.append(&ic);
+    let name = gtk::Label::new(Some(&n.ssid));
+    name.set_hexpand(true);
+    name.set_xalign(0.0);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    row.append(&name);
+    if n.secured {
+        row.append(&gtk::Image::from_icon_name("system-lock-screen-symbolic"));
+    }
+    col.append(&row);
+    if n.active {
+        let l = gtk::Label::new(Some("Connecté"));
+        l.add_css_class("accent-text");
+        row.append(&l);
+        return col;
+    }
+    let btn = gtk::Button::with_label("Se connecter");
+    btn.add_css_class("small");
+    row.append(&btn);
+    let pw = gtk::PasswordEntry::new();
+    pw.set_show_peek_icon(true);
+    pw.set_placeholder_text(Some("Mot de passe"));
+    pw.set_visible(false);
+    col.append(&pw);
+    let ssid = n.ssid.clone();
+    let secured = n.secured;
+    let connect = {
+        let (status, pw, pop) = (status.clone(), pw.clone(), pop.clone());
+        std::rc::Rc::new(move || {
+            let pass = pw.text().to_string();
+            status.set_text(&format!("Connexion à « {ssid} »…"));
+            let ssid2 = ssid.clone();
+            let (status, pop) = (status.clone(), pop.clone());
+            util::run_async(
+                move || {
+                    let mut args = vec!["nmcli", "dev", "wifi", "connect", ssid2.as_str()];
+                    if !pass.is_empty() { args.push("password"); args.push(pass.as_str()); }
+                    std::process::Command::new(args[0]).args(&args[1..]).output().map(|o| o.status.success()).unwrap_or(false)
+                },
+                move |ok| {
+                    if ok { status.set_text("Connecté."); pop.popdown(); } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
+                },
+            );
+        })
+    };
+    {
+        let (pw, connect) = (pw.clone(), connect.clone());
+        btn.connect_clicked(move |_| {
+            if secured && !pw.is_visible() {
+                pw.set_visible(true);
+                pw.grab_focus();
+            } else {
+                connect();
+            }
+        });
+    }
+    pw.connect_activate(move |_| connect());
+    col
+}
+
+fn vol_icon(v: Option<(u8, bool)>) -> &'static str {
+    match v {
+        None => "audio-volume-muted-symbolic",
+        Some((_, true)) | Some((0, _)) => "audio-volume-muted-symbolic",
+        Some((p, _)) if p < 34 => "audio-volume-low-symbolic",
+        Some((p, _)) if p < 67 => "audio-volume-medium-symbolic",
+        _ => "audio-volume-high-symbolic",
+    }
+}
+
+fn read_volume() -> Option<(u8, bool)> {
+    util::output(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]).and_then(|o| volume::parse_wpctl(&o))
+}
+
+fn volume_button() -> gtk::MenuButton {
+    let (mb, img) = tray_button("audio-volume-muted-symbolic", "Volume");
+    let (pop, v) = panel("Son");
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let mute = gtk::ToggleButton::new();
+    mute.set_icon_name("audio-volume-muted-symbolic");
+    mute.set_tooltip_text(Some("Couper le son"));
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    scale.set_hexpand(true);
+    scale.set_size_request(220, -1);
+    row.append(&mute);
+    row.append(&scale);
+    v.append(&row);
+    let none = gtk::Label::new(Some("Aucune sortie audio détectée."));
+    none.add_css_class("dim");
+    v.append(&none);
+    mb.set_popover(Some(&pop));
+
+    let updating = std::rc::Rc::new(std::cell::Cell::new(false));
+    let refresh = {
+        let (img, scale, mute, none, row, updating) = (img.clone(), scale.clone(), mute.clone(), none.clone(), row.clone(), updating.clone());
+        std::rc::Rc::new(move || {
+            let (img, scale, mute, none, row, updating) = (img.clone(), scale.clone(), mute.clone(), none.clone(), row.clone(), updating.clone());
+            util::run_async(read_volume, move |v| {
+                updating.set(true);
+                img.set_icon_name(Some(vol_icon(v)));
+                none.set_visible(v.is_none());
+                row.set_sensitive(v.is_some());
+                img.set_opacity(if v.is_some() { 1.0 } else { 0.45 });
+                if let Some((p, m)) = v {
+                    scale.set_value(p as f64);
+                    mute.set_active(m);
+                }
+                updating.set(false);
+            });
+        })
+    };
+    refresh();
+    { let r = refresh.clone(); pop.connect_show(move |_| r()); }
+    {
+        let (img, updating) = (img.clone(), updating.clone());
+        scale.connect_value_changed(move |s| {
+            if updating.get() { return; }
+            let p = s.value().round() as u8;
+            util::spawn_str(&["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{p}%")]);
+            img.set_icon_name(Some(vol_icon(Some((p, false)))));
+        });
+    }
+    {
+        let (refresh, updating) = (refresh.clone(), updating.clone());
+        mute.connect_toggled(move |m| {
+            if updating.get() { return; }
+            util::spawn_str(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", if m.is_active() { "1" } else { "0" }]);
+            let r = refresh.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || r());
+        });
+    }
+    // molette sur l'icône
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    {
+        let refresh = refresh.clone();
+        scroll.connect_scroll(move |_, _, dy| {
+            let step = if dy < 0.0 { "5%+" } else { "5%-" };
+            util::spawn_str(&["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step]);
+            let r = refresh.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || r());
+            glib::Propagation::Stop
+        });
+    }
+    mb.add_controller(scroll);
+    mb
+}
+
+fn clock_button() -> gtk::MenuButton {
+    let mb = gtk::MenuButton::new();
+    mb.add_css_class("tray-item");
+    mb.add_css_class("clock");
+    mb.set_direction(gtk::ArrowType::Up);
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let time = gtk::Label::new(None);
+    time.add_css_class("clock-time");
+    let date = gtk::Label::new(None);
+    date.add_css_class("clock-date");
+    col.append(&time);
+    col.append(&date);
+    mb.set_child(Some(&col));
+
+    let (pop, v) = panel("");
+    let long = gtk::Label::new(None);
+    long.add_css_class("panel-title");
+    if let Some(first) = v.first_child() { v.remove(&first); }
+    v.append(&long);
+    v.append(&gtk::Calendar::new());
+    mb.set_popover(Some(&pop));
+
+    let tick = move || {
+        let now = chrono::Local::now().naive_local();
+        let (t, d) = clock::format_fr(now);
+        time.set_text(&t);
+        date.set_text(&d);
+        let mut l = clock::long_date_fr(now);
+        if let Some(c) = l.get_mut(0..1) { c.make_ascii_uppercase(); }
+        long.set_text(&l);
+    };
+    tick();
+    glib::timeout_add_seconds_local(5, move || { tick(); glib::ControlFlow::Continue });
+    mb
+}

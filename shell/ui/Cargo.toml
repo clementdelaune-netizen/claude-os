@@ -1,5 +1,12 @@
 [package]
-name="claude-shell"
-version="0.1.0"
-edition="2021"
+name = "claude-shell"
+version = "0.1.0"
+edition = "2021"
+
 [dependencies]
+claude-core = { path = "../core" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+gtk4-layer-shell = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

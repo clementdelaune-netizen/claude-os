@@ -1,0 +1,8 @@
+@define-color cs_bg rgba(30, 30, 36, 0.78);
+@define-color cs_card rgba(36, 36, 44, 0.92);
+@define-color cs_fg #f2f0ed;
+@define-color cs_dim rgba(242, 240, 237, 0.6);
+@define-color cs_hover rgba(255, 255, 255, 0.10);
+@define-color cs_border rgba(255, 255, 255, 0.09);
+@define-color cs_accent #e2875f;
+@define-color cs_field rgba(255, 255, 255, 0.07);

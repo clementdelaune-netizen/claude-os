@@ -1,1 +1,92 @@
-fn main(){}
+//! claude-shell : le bureau de Claude OS (fond d'écran, dock, menu Démarrer).
+mod config;
+mod dock;
+mod guard;
+mod startmenu;
+mod toplevels;
+mod tray;
+mod util;
+mod wallpaper;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
+
+pub struct Shell {
+    pub app: gtk::Application,
+    pub config: RefCell<config::Config>,
+    pub menu: RefCell<Option<startmenu::StartMenu>>,
+    pub css: gtk::CssProvider,
+}
+
+pub type ShellRef = Rc<Shell>;
+
+const BASE_CSS: &str = include_str!("../style/base.css");
+const DARK_CSS: &str = include_str!("../style/dark.css");
+const LIGHT_CSS: &str = include_str!("../style/light.css");
+
+impl Shell {
+    pub fn apply_theme(&self) {
+        let theme = self.config.borrow().theme.clone();
+        let colors = if theme == "light" { LIGHT_CSS } else { DARK_CSS };
+        self.css.load_from_string(&format!("{colors}\n{BASE_CSS}"));
+        if let Some(s) = gtk::Settings::default() {
+            s.set_gtk_application_prefer_dark_theme(theme != "light");
+            s.set_gtk_icon_theme_name(Some(if theme == "light" { "Papirus" } else { "Papirus-Dark" }));
+        }
+    }
+
+    pub fn toggle_menu(&self) {
+        if let Some(m) = self.menu.borrow().as_ref() {
+            m.toggle();
+        }
+    }
+}
+
+fn main() -> glib::ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--installer-guard") {
+        return guard::run();
+    }
+
+    let app = gtk::Application::builder()
+        .application_id("os.claude.Shell")
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+
+    let shell: Rc<RefCell<Option<ShellRef>>> = Rc::new(RefCell::new(None));
+
+    let s2 = shell.clone();
+    app.connect_command_line(move |app, cl| {
+        let args: Vec<String> = cl.arguments().iter().map(|a| a.to_string_lossy().to_string()).collect();
+        let first = s2.borrow().is_none();
+        if first {
+            let sh = Rc::new(Shell {
+                app: app.clone(),
+                config: RefCell::new(config::Config::load()),
+                menu: RefCell::new(None),
+                css: gtk::CssProvider::new(),
+            });
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(&display, &sh.css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+            sh.apply_theme();
+            wallpaper::build(&sh);
+            *sh.menu.borrow_mut() = Some(startmenu::StartMenu::new(&sh));
+            dock::build(&sh);
+            *s2.borrow_mut() = Some(sh);
+            // garde l'application en vie même sans fenêtre « normale »
+            std::mem::forget(app.hold());
+        }
+        if args.iter().any(|a| a == "--toggle-menu") {
+            if let Some(sh) = s2.borrow().as_ref() {
+                sh.toggle_menu();
+            }
+        }
+        glib::ExitCode::SUCCESS
+    });
+
+    app.run()
+}
