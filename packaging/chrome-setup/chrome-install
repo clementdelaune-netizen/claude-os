@@ -1,0 +1,40 @@
+#!/bin/bash
+# Claude OS : télécharge et installe Google Chrome (lancé en root par claude-chrome-setup.service).
+# État lisible par la session : /run/claude-os/chrome-status
+set -u
+URL="${CHROME_URL:-https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb}"
+STATUS_DIR="${STATUS_DIR:-/run/claude-os}"
+CACHE="${CACHE_DIR:-/var/cache/claude-os}"
+STATUS="$STATUS_DIR/chrome-status"
+mkdir -p "$STATUS_DIR" "$CACHE"
+st() { echo "$*" > "$STATUS.tmp" && mv "$STATUS.tmp" "$STATUS"; }
+
+if command -v google-chrome-stable >/dev/null 2>&1; then st done; exit 0; fi
+
+st wait-network
+if command -v nm-online >/dev/null 2>&1 && [ "${SKIP_NETWORK_WAIT:-0}" != 1 ]; then
+  nm-online -q -t 600 || { st error "Pas de connexion internet"; exit 1; }
+fi
+
+st download 0
+DEB="$CACHE/google-chrome.deb"
+rm -f "$DEB"
+curl -fL --retry 3 --connect-timeout 20 -o "$DEB" "$URL" --progress-bar 2> >(
+  tr '\r' '\n' | while read -r line; do
+    p=$(grep -oE '[0-9]+(\.[0-9])?%' <<<"$line" | tail -1 | cut -d. -f1 | tr -d %)
+    [ -n "$p" ] && st download "$p"
+  done
+)
+rc=$?
+sleep 0.2
+if [ $rc -ne 0 ] || [ ! -s "$DEB" ]; then st error "Échec du téléchargement"; rm -f "$DEB"; exit 1; fi
+if ! dpkg-deb --info "$DEB" >/dev/null 2>&1 || [ "$(dpkg-deb -f "$DEB" Package)" != google-chrome-stable ]; then
+  st error "Fichier téléchargé invalide"; rm -f "$DEB"; exit 1
+fi
+
+st install
+if DEBIAN_FRONTEND=noninteractive apt-get install -y "$DEB" >"$CACHE/install.log" 2>&1; then
+  rm -f "$DEB"; st done; exit 0
+fi
+st error "Échec de l'installation"
+exit 1

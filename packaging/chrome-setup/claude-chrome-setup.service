@@ -1,0 +1,15 @@
+[Unit]
+Description=Claude OS - installation de Google Chrome
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/usr/bin/google-chrome-stable
+ConditionKernelCommandLine=!boot=casper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/claude-os/chrome-install
+Restart=on-failure
+RestartSec=180
+
+[Install]
+WantedBy=multi-user.target

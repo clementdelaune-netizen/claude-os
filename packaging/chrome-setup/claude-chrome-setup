@@ -1,0 +1,36 @@
+#!/bin/bash
+# Claude OS : suit l'installation de Chrome et l'affiche en notifications (lancé dans la session).
+# --now : démarre l'installation tout de suite (clic sur l'icône Chrome du dock).
+STATUS="${STATUS_FILE:-/run/claude-os/chrome-status}"
+command -v google-chrome-stable >/dev/null 2>&1 && exit 0
+
+notify() { # titre texte
+  if [ -n "${NID:-}" ]; then notify-send -a "Claude OS" -r "$NID" -i google-chrome "$1" "$2" >/dev/null 2>&1
+  else NID=$(notify-send -a "Claude OS" -p -i google-chrome "$1" "$2" 2>/dev/null); fi
+}
+
+if grep -q "boot=casper" /proc/cmdline 2>/dev/null; then
+  [ "${1:-}" = --now ] && notify "Google Chrome" "Chrome sera installé automatiquement une fois Claude OS installé sur le PC."
+  exit 0
+fi
+
+if [ "${1:-}" = --now ]; then
+  systemctl start --no-block claude-chrome-setup.service 2>/dev/null
+fi
+
+last=""
+for _ in $(seq 1 3600); do
+  s=$(cat "$STATUS" 2>/dev/null)
+  if [ "$s" != "$last" ]; then
+    last="$s"
+    case "$s" in
+      wait-network) notify "Google Chrome" "En attente d'une connexion internet pour installer Chrome…" ;;
+      download\ *) notify "Installation de Google Chrome" "Téléchargement : ${s#download }%" ;;
+      install) notify "Installation de Google Chrome" "Installation en cours…" ;;
+      done) notify "Google Chrome est installé" "Tu le trouves dans le dock et le menu Démarrer."; exit 0 ;;
+      error*) notify "Google Chrome n'a pas pu être installé" "${s#error } — nouvel essai dans quelques minutes ou au prochain démarrage. Clique sur l'icône Chrome du dock pour réessayer."; [ "${1:-}" = --now ] && exit 1 ;;
+    esac
+  fi
+  command -v google-chrome-stable >/dev/null 2>&1 && { notify "Google Chrome est installé" "Tu le trouves dans le dock et le menu Démarrer."; exit 0; }
+  sleep 2
+done
