@@ -31,7 +31,7 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&dock_page(sh), Some("dock"), "Barre des tâches");
     stack.add_titled(&about_page(), Some("about"), "À propos");
     stack.connect_visible_child_name_notify(move |s| {
-        if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(); }
+        if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
     });
 
     let shw = std::rc::Rc::downgrade(sh);
@@ -89,6 +89,49 @@ fn appearance(sh: &ShellRef, win: &gtk::Window) -> gtk::ScrolledWindow {
     }
     v.append(&row("Thème sombre", Some("Désactive pour passer en thème clair."), &dark));
 
+    // mode nuit
+    let night = gtk::Switch::new();
+    night.set_active(sh.config.borrow().night);
+    v.append(&row("Mode nuit", Some("Couleurs plus chaudes le soir pour reposer les yeux."), &night));
+    let (start, end) = { let c = sh.config.borrow(); (c.night_start, c.night_end) };
+    let start_w = time_picker(start);
+    let end_w = time_picker(end);
+    let hours = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    hours.append(&row("S'active à", None, &start_w.0));
+    hours.append(&row("Se désactive à", None, &end_w.0));
+    hours.set_sensitive(night.is_active());
+    v.append(&hours);
+    let save_night: std::rc::Rc<dyn Fn()> = {
+        let (sh, night, hours) = (sh.clone(), night.clone(), hours.clone());
+        let (sh_, sm_, eh_, em_) = (start_w.1.clone(), start_w.2.clone(), end_w.1.clone(), end_w.2.clone());
+        std::rc::Rc::new(move || {
+            {
+                let mut c = sh.config.borrow_mut();
+                c.night = night.is_active();
+                c.night_start = (sh_.value() as u8, sm_.value() as u8);
+                c.night_end = (eh_.value() as u8, em_.value() as u8);
+                c.save();
+            }
+            hours.set_sensitive(night.is_active());
+            sh.apply_night();
+        })
+    };
+    // on attend 600 ms sans changement avant d'appliquer (évite de relancer wlsunset à chaque clic)
+    let pending: std::rc::Rc<std::cell::RefCell<Option<glib::SourceId>>> = Default::default();
+    let debounced: std::rc::Rc<dyn Fn()> = {
+        let (f, pending) = (save_night.clone(), pending.clone());
+        std::rc::Rc::new(move || {
+            if let Some(id) = pending.borrow_mut().take() { id.remove(); }
+            let (f, p2) = (f.clone(), pending.clone());
+            *pending.borrow_mut() = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || { p2.borrow_mut().take(); f(); }));
+        })
+    };
+    { let f = debounced.clone(); night.connect_active_notify(move |_| f()); }
+    for sp in [&start_w.1, &start_w.2, &end_w.1, &end_w.2] {
+        let f = debounced.clone();
+        sp.connect_value_changed(move |_| f());
+    }
+
     let preview = gtk::Picture::new();
     preview.set_content_fit(gtk::ContentFit::Cover);
     preview.set_size_request(320, 180);
@@ -125,11 +168,29 @@ fn appearance(sh: &ShellRef, win: &gtk::Window) -> gtk::ScrolledWindow {
     sc
 }
 
-fn wifi_page() -> (gtk::ScrolledWindow, std::rc::Rc<dyn Fn()>) {
+/// Sélecteur d'heure : (conteneur, heures, minutes).
+fn time_picker(t: (u8, u8)) -> (gtk::Box, gtk::SpinButton, gtk::SpinButton) {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let h = gtk::SpinButton::with_range(0.0, 23.0, 1.0);
+    let m = gtk::SpinButton::with_range(0.0, 55.0, 5.0);
+    for sp in [&h, &m] {
+        sp.set_wrap(true);
+        sp.set_numeric(true);
+        sp.connect_output(|sp| { sp.set_text(&format!("{:02}", sp.value() as u32)); glib::Propagation::Stop });
+    }
+    h.set_value(t.0 as f64);
+    m.set_value((t.1 - t.1 % 5) as f64);
+    b.append(&h);
+    b.append(&gtk::Label::new(Some(":")));
+    b.append(&m);
+    (b, h, m)
+}
+
+fn wifi_page() -> (gtk::ScrolledWindow, std::rc::Rc<dyn Fn(bool)>) {
     let (sc, v) = page("Wi-Fi");
     let (content, refresh) = tray::wifi_list(None, None);
     v.append(&content);
-    refresh();
+    refresh(false);
     (sc, refresh)
 }
 
@@ -149,7 +210,7 @@ fn sound_page() -> gtk::ScrolledWindow {
             v.append(&l);
         }
     }
-    scale.connect_value_changed(|s| util::spawn_str(&["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{}%", s.value().round() as u8)]));
+    scale.connect_value_changed(|s| tray::set_volume_coalesced(s.value().round() as u8));
     mute.connect_active_notify(|m| util::spawn_str(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", if m.is_active() { "1" } else { "0" }]));
     v.append(&row("Volume", None, &scale));
     v.append(&row("Couper le son", None, &mute));
@@ -176,9 +237,9 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
 
     let fill: std::rc::Rc<std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>>> = Default::default();
     let f: std::rc::Rc<dyn Fn()> = {
-        let (shw, list, addable, fill2) = (std::rc::Rc::downgrade(sh), list.clone(), addable.clone(), fill.clone());
+        let (shw, list, addable, fill2) = (std::rc::Rc::downgrade(sh), list.downgrade(), addable.downgrade(), std::rc::Rc::downgrade(&fill));
         std::rc::Rc::new(move || {
-            let Some(sh) = shw.upgrade() else { return };
+            let (Some(sh), Some(list), Some(addable)) = (shw.upgrade(), list.upgrade(), addable.upgrade()) else { return };
             while let Some(c) = list.first_child() { list.remove(&c); }
             while let Some(c) = addable.first_child() { addable.remove(&c); }
             let apps = dock::all_apps();
@@ -189,8 +250,8 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
                 rm.set_tooltip_text(Some("Retirer"));
                 let (sh2, id2, fill3) = (sh.clone(), id.clone(), fill2.clone());
                 rm.connect_clicked(move |_| {
-                    sh2.toggle_pin(&id2);
-                    let f = fill3.borrow().clone();
+                    sh2.set_pinned(&id2, false);
+                    let f = fill3.upgrade().and_then(|c| c.borrow().clone());
                     if let Some(f) = f { glib::idle_add_local_once(move || f()); }
                 });
                 list.append(&row(&name, None, &rm));
@@ -199,8 +260,8 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
                 let b = gtk::Button::with_label(&format!("+ {}", a.name));
                 let (sh2, id2, fill3) = (sh.clone(), a.id.clone(), fill2.clone());
                 b.connect_clicked(move |_| {
-                    sh2.toggle_pin(&id2);
-                    let f = fill3.borrow().clone();
+                    sh2.set_pinned(&id2, true);
+                    let f = fill3.upgrade().and_then(|c| c.borrow().clone());
                     if let Some(f) = f { glib::idle_add_local_once(move || f()); }
                 });
                 addable.append(&b);
@@ -209,6 +270,8 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     };
     *fill.borrow_mut() = Some(f.clone());
     f();
+    // la page garde `fill` en vie tant qu'elle existe
+    unsafe { sc.set_data("fill", fill); }
     sc
 }
 

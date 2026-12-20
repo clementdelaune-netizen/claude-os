@@ -21,8 +21,12 @@ pub fn build(sh: &ShellRef) {
     pic.set_content_fit(gtk::ContentFit::Cover);
     pic.set_can_shrink(true);
     set_picture(&pic, sh.config.borrow().wallpaper.as_deref());
-    win.set_child(Some(&pic));
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&pic));
+    win.set_child(Some(&overlay));
+    win.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::OnDemand);
     *sh.wallpaper_pic.borrow_mut() = Some(pic.clone());
+    crate::widgets::build(sh, &overlay);
 
     // clic droit : menu du bureau
     let menu = gio::Menu::new();
@@ -104,7 +108,25 @@ pub fn choose_wallpaper(sh: &ShellRef, parent: Option<&gtk::Window>) {
     });
 }
 
+/// Charge l'image réduite à la taille de l'écran, dans un fil à part (une grosse photo ne gèle pas le bureau).
 pub fn set_picture(pic: &gtk::Picture, path: Option<&str>) {
-    let path = path.filter(|p| std::path::Path::new(p).exists()).unwrap_or(DEFAULT_WALLPAPER);
-    pic.set_filename(Some(path));
+    let path = path.filter(|p| std::path::Path::new(p).exists()).unwrap_or(DEFAULT_WALLPAPER).to_string();
+    let (w, h) = gtk::gdk::Display::default()
+        .and_then(|d| d.monitors().item(0).and_downcast::<gtk::gdk::Monitor>())
+        .map(|m| { let g = m.geometry(); (g.width().max(640), g.height().max(480)) })
+        .unwrap_or((1920, 1080));
+    let pic = pic.downgrade();
+    crate::util::run_async(
+        move || {
+            gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&path, w * 2, h * 2, true)
+                .ok()
+                .map(|pb| (pb.read_pixel_bytes(), pb.width(), pb.height(), pb.rowstride(), pb.has_alpha()))
+        },
+        move |res| {
+            let (Some(pic), Some((bytes, w, h, stride, alpha))) = (pic.upgrade(), res) else { return };
+            let fmt = if alpha { gtk::gdk::MemoryFormat::R8g8b8a8 } else { gtk::gdk::MemoryFormat::R8g8b8 };
+            let tex = gtk::gdk::MemoryTexture::new(w, h, fmt, &bytes, stride as usize);
+            pic.set_paintable(Some(&tex));
+        },
+    );
 }

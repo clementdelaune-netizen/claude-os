@@ -52,13 +52,14 @@ fn signal_icon(s: u8) -> &'static str {
     }
 }
 
-fn wifi_scan() -> Option<Vec<wifi::Network>> {
-    util::output(&["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]).map(|o| wifi::parse_nmcli(&o))
+fn wifi_scan(rescan: bool) -> Option<Vec<wifi::Network>> {
+    let r = if rescan { "auto" } else { "no" };
+    util::output(&["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", r]).map(|o| wifi::parse_nmcli(&o))
 }
 
 /// Liste des réseaux Wi-Fi (utilisée par la barre et par les Paramètres).
 /// Renvoie le widget et sa fonction d'actualisation.
-pub fn wifi_list(pop: Option<gtk::Popover>, icon: Option<gtk::Image>) -> (gtk::Box, std::rc::Rc<dyn Fn()>) {
+pub fn wifi_list(pop: Option<gtk::Popover>, icon: Option<gtk::Image>) -> (gtk::Box, std::rc::Rc<dyn Fn(bool)>) {
     let v = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let list = gtk::ListBox::new();
     list.add_css_class("net-list");
@@ -75,11 +76,13 @@ pub fn wifi_list(pop: Option<gtk::Popover>, icon: Option<gtk::Image>) -> (gtk::B
     more.connect_clicked(|_| util::spawn_str(&["nm-connection-editor"]));
     v.append(&more);
 
-    let refresh: std::rc::Rc<dyn Fn()> = {
-        let (list, status) = (list.clone(), status.clone());
-        std::rc::Rc::new(move || {
-            let (list, status, img, pop) = (list.clone(), status.clone(), icon.clone(), pop.clone());
-            util::run_async(wifi_scan, move |res| {
+    let refresh_cell: std::rc::Rc<std::cell::RefCell<Option<std::rc::Weak<dyn Fn(bool)>>>> = Default::default();
+    let refresh: std::rc::Rc<dyn Fn(bool)> = {
+        let (list, status, cell) = (list.downgrade(), status.downgrade(), refresh_cell.clone());
+        std::rc::Rc::new(move |rescan: bool| {
+            let (Some(list), Some(status)) = (list.upgrade(), status.upgrade()) else { return };
+            let (img, pop, cell) = (icon.clone(), pop.clone(), cell.clone());
+            util::run_async(move || wifi_scan(rescan), move |res| {
                 while let Some(c) = list.first_child() { list.remove(&c); }
                 match res {
                     None => {
@@ -93,14 +96,21 @@ pub fn wifi_list(pop: Option<gtk::Popover>, icon: Option<gtk::Image>) -> (gtk::B
                     Some(nets) => {
                         status.set_text("");
                         if let Some(img) = &img { img.set_icon_name(Some(nets.iter().find(|n| n.active).map(|n| signal_icon(n.signal)).unwrap_or("network-wireless-offline-symbolic"))); }
+                        let again: std::rc::Rc<dyn Fn()> = {
+                            let cell = cell.clone();
+                            std::rc::Rc::new(move || {
+                                if let Some(f) = cell.borrow().as_ref().and_then(|w| w.upgrade()) { f(false); }
+                            })
+                        };
                         for n in nets {
-                            list.append(&net_row(&n, &status, &pop));
+                            list.append(&net_row(&n, &status, &pop, again.clone()));
                         }
                     }
                 }
             });
         })
     };
+    *refresh_cell.borrow_mut() = Some(std::rc::Rc::downgrade(&refresh));
     (v, refresh)
 }
 
@@ -110,10 +120,10 @@ fn wifi_button() -> gtk::MenuButton {
     let (content, refresh) = wifi_list(Some(pop.clone()), Some(img.clone()));
     v.append(&content);
     mb.set_popover(Some(&pop));
-    refresh();
+    refresh(false);
     {
         let refresh = refresh.clone();
-        pop.connect_show(move |_| refresh());
+        pop.connect_show(move |_| refresh(true));
     }
     {
         let (refresh, pop) = (refresh.clone(), pop.clone());
@@ -121,14 +131,14 @@ fn wifi_button() -> gtk::MenuButton {
         glib::timeout_add_seconds_local(10, move || {
             n += 1;
             // panneau ouvert : toutes les 10 s ; fermé : toutes les 60 s (pour l'icône)
-            if pop.is_visible() || n % 6 == 0 { refresh(); }
+            if pop.is_visible() || n % 6 == 0 { refresh(false); }
             glib::ControlFlow::Continue
         });
     }
     mb
 }
 
-fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>) -> gtk::Box {
+fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>, again: std::rc::Rc<dyn Fn()>) -> gtk::Box {
     let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("net-row");
@@ -160,8 +170,10 @@ fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>) -
     let ssid = n.ssid.clone();
     let secured = n.secured;
     let connect = {
-        let (status, pw, pop) = (status.clone(), pw.clone(), pop.clone());
+        let (status, pw, pop) = (status.downgrade(), pw.downgrade(), pop.clone());
         std::rc::Rc::new(move || {
+            let (Some(status), Some(pw)) = (status.upgrade(), pw.upgrade()) else { return };
+            let again = again.clone();
             let pass = pw.text().to_string();
             status.set_text(&format!("Connexion à « {ssid} »…"));
             let ssid2 = ssid.clone();
@@ -173,7 +185,7 @@ fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>) -
                     std::process::Command::new(args[0]).args(&args[1..]).output().map(|o| o.status.success()).unwrap_or(false)
                 },
                 move |ok| {
-                    if ok { status.set_text("Connecté."); if let Some(p) = &pop { p.popdown(); } } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
+                    if ok { status.set_text("Connecté."); if let Some(p) = &pop { p.popdown(); } again(); } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
                 },
             );
         })
@@ -251,7 +263,7 @@ fn volume_button() -> gtk::MenuButton {
         scale.connect_value_changed(move |s| {
             if updating.get() { return; }
             let p = s.value().round() as u8;
-            util::spawn_str(&["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{p}%")]);
+            set_volume_coalesced(p);
             img.set_icon_name(Some(vol_icon(Some((p, false)))));
         });
     }
@@ -278,6 +290,22 @@ fn volume_button() -> gtk::MenuButton {
     }
     mb.add_controller(scroll);
     mb
+}
+
+thread_local! {
+    static VOL_PENDING: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
+}
+
+/// Regroupe les mouvements du curseur : un seul wpctl toutes les 80 ms, avec la dernière valeur.
+pub fn set_volume_coalesced(p: u8) {
+    let was_pending = VOL_PENDING.with(|v| v.replace(Some(p))).is_some();
+    if !was_pending {
+        glib::timeout_add_local_once(std::time::Duration::from_millis(80), || {
+            if let Some(p) = VOL_PENDING.with(|v| v.take()) {
+                let _ = std::process::Command::new("wpctl").args(["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{p}%")]).status();
+            }
+        });
+    }
 }
 
 fn clock_button() -> gtk::MenuButton {

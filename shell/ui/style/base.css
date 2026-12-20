@@ -95,3 +95,6 @@ button.dock-search {
 button.dock-search:hover { background: @cs_hover; color: @cs_fg; }
 button.file-row { padding: 6px 10px; border-radius: 10px; }
 .file-results { background: transparent; }
+@define-color accent_bg_color @cs_accent;
+@define-color accent_color @cs_accent;
+@define-color accent_fg_color #ffffff;

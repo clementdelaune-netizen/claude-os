@@ -6,5 +6,7 @@ pub mod guard;
 pub mod night;
 pub mod pins;
 pub mod search;
+pub mod sysmon;
 pub mod volume;
+pub mod weather;
 pub mod wifi;

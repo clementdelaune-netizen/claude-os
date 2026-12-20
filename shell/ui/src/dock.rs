@@ -14,7 +14,38 @@ pub fn find_app(apps: &[App], id: &str) -> Option<App> {
     apps.iter().find(|a| a.id == id).cloned()
 }
 
+thread_local! {
+    static APPS_CACHE: std::cell::RefCell<(Vec<Option<std::time::SystemTime>>, Vec<App>)> = Default::default();
+    /// Vrai tant qu'un menu clic droit du dock est ouvert (on ne reconstruit pas le dock dessous).
+    pub static CONTEXT_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Ligne de commande d'une appli (les applis « terminal » s'ouvrent dans foot).
+pub fn app_cmdline(a: &App) -> Vec<String> {
+    let mut c = exec_cmdline(&a.exec);
+    if a.terminal {
+        let mut t = vec!["foot".to_string(), "-e".to_string()];
+        t.append(&mut c);
+        c = t;
+    }
+    c
+}
+
+/// Liste des applis, relue seulement si un dossier d'applications a changé.
 pub fn all_apps() -> Vec<App> {
+    let dirs = app_dirs();
+    let stamps: Vec<_> = dirs.iter().map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect();
+    APPS_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.0 != stamps || c.1.is_empty() {
+            let lang = std::env::var("LANG").unwrap_or_else(|_| "fr_FR".into());
+            *c = (stamps, claude_core::apps::load_all(&dirs, &lang));
+        }
+        c.1.clone()
+    })
+}
+
+fn app_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     if let Some(d) = gtk::glib::user_data_dir().to_str() {
         dirs.push(std::path::PathBuf::from(d).join("applications"));
@@ -22,7 +53,7 @@ pub fn all_apps() -> Vec<App> {
     for d in gtk::glib::system_data_dirs() {
         dirs.push(d.join("applications"));
     }
-    claude_core::apps::load_all(&dirs, "fr")
+    dirs
 }
 
 fn icon_image(name: Option<&str>, size: i32) -> gtk::Image {
@@ -35,8 +66,13 @@ fn icon_image(name: Option<&str>, size: i32) -> gtk::Image {
     img
 }
 
-fn matches(w: &Window, app_id: &str) -> bool {
-    claude_core::pins::window_matches(&w.app_id, app_id)
+/// L'appli (id de .desktop) d'une fenêtre ouverte, si on la connaît.
+fn window_app<'a>(apps: &'a [App], w: &Window) -> Option<&'a App> {
+    apps.iter().find(|a| claude_core::pins::window_matches(&w.app_id, &a.id) || a.icon.as_deref().is_some_and(|i| i.eq_ignore_ascii_case(&w.app_id)))
+}
+
+fn matches_in(apps: &[App], w: &Window, id: &str) -> bool {
+    claude_core::pins::window_matches(&w.app_id, id) || window_app(apps, w).is_some_and(|a| a.id == id)
 }
 
 /// Petit menu contextuel (clic droit) sous forme de liste de boutons.
@@ -44,6 +80,7 @@ pub fn context_menu(anchor: &impl IsA<gtk::Widget>, items: Vec<(&str, Box<dyn Fn
     let pop = gtk::Popover::new();
     pop.add_css_class("panel");
     pop.set_has_arrow(false);
+    CONTEXT_OPEN.with(|c| c.set(true));
     let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
     v.set_margin_top(4);
     v.set_margin_bottom(4);
@@ -56,9 +93,9 @@ pub fn context_menu(anchor: &impl IsA<gtk::Widget>, items: Vec<(&str, Box<dyn Fn
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
         }
-        let pop2 = pop.clone();
+        let pop2 = pop.downgrade();
         b.connect_clicked(move |_| {
-            pop2.popdown();
+            if let Some(p) = pop2.upgrade() { p.popdown(); }
             action();
         });
         v.append(&b);
@@ -67,7 +104,10 @@ pub fn context_menu(anchor: &impl IsA<gtk::Widget>, items: Vec<(&str, Box<dyn Fn
     pop.set_parent(anchor);
     pop.connect_closed(|p| {
         let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
+        glib::idle_add_local_once(move || {
+            p.unparent();
+            CONTEXT_OPEN.with(|c| c.set(false));
+        });
     });
     pop.popup();
 }
@@ -154,7 +194,7 @@ pub fn build(sh: &ShellRef) {
             for id in &pinned {
                 let id = id.as_str();
                 let app = find_app(&apps, id);
-                let open: Vec<Window> = wins.iter().filter(|w| matches(w, id)).cloned().collect();
+                let open: Vec<Window> = wins.iter().filter(|w| matches_in(&apps, w, id)).cloned().collect();
                 let b = gtk::Button::new();
                 b.add_css_class("dock-item");
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -174,20 +214,20 @@ pub fn build(sh: &ShellRef) {
                     None => b.set_tooltip_text(Some(id)),
                 }
                 {
-                    let (sh2, id2, b2, first) = (sh.clone(), id.to_string(), b.clone(), open.first().map(|w| w.id));
+                    let (sh2, id2, b2, first) = (sh.clone(), id.to_string(), b.downgrade(), open.first().map(|w| w.id));
                     let (app2, cmd2) = (app.clone(), cmd_tx.clone());
                     on_right_click(&b, move || {
                         let mut items: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
                         if let Some(a) = app2.clone() {
-                            items.push(("Nouvelle fenêtre", Box::new(move || util::spawn(&exec_cmdline(&a.exec)))));
+                            items.push(("Nouvelle fenêtre", Box::new(move || util::spawn(&app_cmdline(&a)))));
                         }
                         if let Some(wid) = first {
                             let c = cmd2.clone();
                             items.push(("Fermer la fenêtre", Box::new(move || { let _ = c.send(Cmd::Close(wid)); })));
                         }
                         let (sh3, id3) = (sh2.clone(), id2.clone());
-                        items.push(("Retirer de la barre", Box::new(move || sh3.toggle_pin(&id3))));
-                        context_menu(&b2, items);
+                        items.push(("Retirer de la barre", Box::new(move || sh3.set_pinned(&id3, false))));
+                        if let Some(b2) = b2.upgrade() { context_menu(&b2, items); }
                     });
                 }
                 let cmd_tx = cmd_tx.clone();
@@ -196,15 +236,15 @@ pub fn build(sh: &ShellRef) {
                     if let Some(w) = open.first() {
                         let _ = cmd_tx.send(Cmd::Click(w.id));
                     } else if let Some(a) = &app {
-                        util::spawn(&exec_cmdline(&a.exec));
+                        util::spawn(&app_cmdline(a));
                     } else if id == "google-chrome" {
                         util::spawn_str(&["claude-chrome-setup", "--now"]);
                     }
                 });
                 pinned_box.append(&b);
             }
-            for w in wins.iter().filter(|w| !pinned.iter().any(|p| matches(w, p))) {
-                let app = apps.iter().find(|a| a.id.eq_ignore_ascii_case(&w.app_id) || a.icon.as_deref() == Some(w.app_id.as_str()));
+            for w in wins.iter().filter(|w| !pinned.iter().any(|p| matches_in(&apps, w, p))) {
+                let app = window_app(&apps, w);
                 let b = gtk::Button::new();
                 b.add_css_class("dock-item");
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -230,17 +270,17 @@ pub fn build(sh: &ShellRef) {
                 mid.connect_pressed(move |_, _, _, _| { let _ = cmd_tx2.send(Cmd::Close(id)); });
                 b.add_controller(mid);
                 {
-                    let (sh2, b2, cmd2) = (sh.clone(), b.clone(), cmd_tx.clone());
+                    let (sh2, b2, cmd2) = (sh.clone(), b.downgrade(), cmd_tx.clone());
                     let pin_id = app.map(|a| a.id.clone());
                     on_right_click(&b, move || {
                         let mut items: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
                         if let Some(pid) = pin_id.clone() {
                             let sh3 = sh2.clone();
-                            items.push(("Épingler à la barre", Box::new(move || sh3.toggle_pin(&pid))));
+                            items.push(("Épingler à la barre", Box::new(move || sh3.set_pinned(&pid, true))));
                         }
                         let c = cmd2.clone();
                         items.push(("Fermer la fenêtre", Box::new(move || { let _ = c.send(Cmd::Close(id)); })));
-                        context_menu(&b2, items);
+                        if let Some(b2) = b2.upgrade() { context_menu(&b2, items); }
                     });
                 }
                 running_box.append(&b);
@@ -260,16 +300,24 @@ pub fn build(sh: &ShellRef) {
             pinned.iter().map(|p| find_app(apps, p).is_some()).collect::<Vec<_>>()
         };
         let mut last_sig = pinned_sig(&all_apps());
-        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-            let mut latest = None;
+        let mut pending: Option<Vec<Window>> = None;
+        glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
             while let Ok(l) = up_rx.try_recv() {
-                latest = Some(l);
+                pending = Some(l);
             }
             ticks += 1;
-            if let Some(l) = latest {
+            let ctx_open = CONTEXT_OPEN.with(|c| c.get());
+            if pending.is_some() && !ctx_open {
+                let l = pending.take().unwrap();
+                // ne reconstruit que si quelque chose de visible a changé (pas pour un simple titre)
+                let changed = {
+                    let old = windows.borrow();
+                    old.len() != l.len() || old.iter().zip(l.iter()).any(|(a, b)| a.id != b.id || a.app_id != b.app_id || a.active != b.active)
+                };
+                let titles_only = !changed;
                 *windows.borrow_mut() = l;
-                rebuild();
-            } else if ticks % 50 == 0 {
+                if !titles_only { rebuild(); }
+            } else if ticks % 33 == 0 && !ctx_open {
                 // toutes les 5 s : une appli installée entre-temps (Chrome) apparaît
                 let sig = pinned_sig(&all_apps());
                 if sig != last_sig {

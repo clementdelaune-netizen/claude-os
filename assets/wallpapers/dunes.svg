@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9a283"/>
+      <stop offset="0.5" stop-color="#e8b796"/>
+      <stop offset="1" stop-color="#efc6a4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.35" r="0.5">
+      <stop offset="0" stop-color="#fbe3cc" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#fbe3cc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="d1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e6a580"/>
+      <stop offset="1" stop-color="#d88e68"/>
+    </linearGradient>
+    <linearGradient id="d1s" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c47552"/>
+      <stop offset="1" stop-color="#b86b4a"/>
+    </linearGradient>
+    <linearGradient id="d2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2a07b"/>
+      <stop offset="1" stop-color="#e2875f"/>
+    </linearGradient>
+    <linearGradient id="d2s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c96442"/>
+      <stop offset="1" stop-color="#a9533a"/>
+    </linearGradient>
+    <linearGradient id="d3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b65d3f"/>
+      <stop offset="1" stop-color="#9e4f37"/>
+    </linearGradient>
+    <linearGradient id="d4" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d3c2d"/>
+      <stop offset="1" stop-color="#5e2d24"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+  <!-- far dune: lit face + shadow face meeting on a ridge -->
+  <path d="M0 560 C 300 520, 560 470, 820 430 C 1000 470, 1300 540, 1920 580 L1920 1080 L0 1080 Z" fill="url(#d1)"/>
+  <path d="M820 430 C 1000 470, 1300 540, 1920 580 L1920 700 C 1500 660, 1100 560, 820 430 Z" fill="url(#d1s)" fill-opacity="0.7"/>
+  <!-- middle dune -->
+  <path d="M0 720 C 360 690, 820 640, 1260 560 C 1480 610, 1720 680, 1920 700 L1920 1080 L0 1080 Z" fill="url(#d2)"/>
+  <path d="M1260 560 C 1480 610, 1720 680, 1920 700 L1920 860 C 1720 800, 1480 700, 1260 560 Z" fill="url(#d2s)" fill-opacity="0.75"/>
+  <path d="M0 720 C 360 690, 820 640, 1260 560 C 900 700, 400 760, 0 790 Z" fill="#fbd2b4" fill-opacity="0.25"/>
+  <!-- near dune -->
+  <path d="M0 860 C 300 800, 560 760, 760 740 C 1000 790, 1500 860, 1920 880 L1920 1080 L0 1080 Z" fill="url(#d3)"/>
+  <path d="M760 740 C 1000 790, 1500 860, 1920 880 L1920 960 C 1500 930, 1050 860, 760 740 Z" fill="#7d3c2d" fill-opacity="0.45"/>
+  <!-- foreground / dock band -->
+  <path d="M0 950 C 500 925, 1100 955, 1920 940 L1920 1080 L0 1080 Z" fill="#5e2d24"/>
+</svg>

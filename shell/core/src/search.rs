@@ -40,7 +40,7 @@ pub fn filter<'a>(apps: &'a [App], q: &str) -> Vec<&'a App> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn app(n: &str) -> App { App { id: n.into(), name: n.into(), exec: "x".into(), icon: None } }
+    fn app(n: &str) -> App { App { id: n.into(), name: n.into(), exec: "x".into(), icon: None, terminal: false } }
 
     #[test]
     fn case_and_accent_insensitive() {

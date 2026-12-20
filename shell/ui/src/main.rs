@@ -6,6 +6,7 @@ mod settings;
 mod startmenu;
 mod toplevels;
 mod tray;
+mod widgets;
 mod util;
 mod wallpaper;
 
@@ -23,6 +24,8 @@ pub struct Shell {
     pub wallpaper_pic: RefCell<Option<gtk::Picture>>,
     pub dock_rebuild: RefCell<Option<Rc<dyn Fn()>>>,
     pub settings: RefCell<Option<gtk::Window>>,
+    pub night_child: RefCell<Option<std::process::Child>>,
+    pub widgets_refresh: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 pub type ShellRef = Rc<Shell>;
@@ -44,9 +47,14 @@ impl Shell {
 
     /// Épingle ou désépingle une appli dans la barre du bas.
     pub fn toggle_pin(&self, id: &str) {
+        let pinned = self.is_pinned(id);
+        self.set_pinned(id, !pinned);
+    }
+
+    pub fn set_pinned(&self, id: &str, on: bool) {
         {
             let mut c = self.config.borrow_mut();
-            claude_core::pins::toggle(&mut c.pinned, id);
+            if on { claude_core::pins::pin(&mut c.pinned, id) } else { claude_core::pins::unpin(&mut c.pinned, id) }
             c.save();
         }
         self.refresh_dock();
@@ -83,6 +91,26 @@ impl Shell {
         self.apply_theme();
     }
 
+    /// (Re)lance ou arrête wlsunset selon les réglages du mode nuit.
+    pub fn apply_night(&self) {
+        if let Some(mut c) = self.night_child.borrow_mut().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        // un wlsunset resté d'une session précédente garderait l'écran orangé
+        let _ = std::process::Command::new("pkill").args(["-x", "wlsunset"]).status();
+        let (on, start, end) = { let c = self.config.borrow(); (c.night, c.night_start, c.night_end) };
+        if on {
+            let child = std::process::Command::new("wlsunset")
+                .args(claude_core::night::wlsunset_args(start, end))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok();
+            *self.night_child.borrow_mut() = child;
+        }
+    }
+
     pub fn toggle_menu(&self) {
         if let Some(m) = self.menu.borrow().as_ref() {
             m.toggle();
@@ -116,11 +144,14 @@ fn main() -> glib::ExitCode {
                 wallpaper_pic: RefCell::new(None),
                 dock_rebuild: RefCell::new(None),
                 settings: RefCell::new(None),
+                night_child: RefCell::new(None),
+                widgets_refresh: RefCell::new(None),
             });
             if let Some(display) = gdk::Display::default() {
                 gtk::style_context_add_provider_for_display(&display, &sh.css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             }
             sh.apply_theme();
+            sh.apply_night();
             wallpaper::build(&sh);
             *sh.menu.borrow_mut() = Some(startmenu::StartMenu::new(&sh));
             dock::build(&sh);
@@ -142,4 +173,13 @@ fn main() -> glib::ExitCode {
     });
 
     app.run()
+}
+
+impl Shell {
+    pub fn refresh_widgets(&self) {
+        let f = self.widgets_refresh.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
 }

@@ -2,7 +2,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use claude_core::apps::{exec_cmdline, App};
+use claude_core::apps::App;
 use claude_core::search;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -146,13 +146,13 @@ impl StartMenu {
                 for a in found {
                     let tile = app_tile(a, &win);
                     if let Some(sh) = shw.upgrade() {
-                        let (id, t2) = (a.id.clone(), tile.clone());
+                        let (id, t2) = (a.id.clone(), tile.downgrade());
                         let g = gtk::GestureClick::new();
                         g.set_button(gdk::BUTTON_SECONDARY);
                         g.connect_pressed(move |_, _, _, _| {
                             let label = if sh.is_pinned(&id) { "Retirer de la barre" } else { "Épingler à la barre" };
                             let (sh2, id2) = (sh.clone(), id.clone());
-                            dock::context_menu(&t2, vec![(label, Box::new(move || sh2.toggle_pin(&id2)))]);
+                            if let Some(t2) = t2.upgrade() { dock::context_menu(&t2, vec![(label, Box::new(move || sh2.toggle_pin(&id2)))]); }
                         });
                         tile.add_controller(g);
                     }
@@ -166,24 +166,31 @@ impl StartMenu {
         {
             let r = refill.clone();
             let (files, files_title, win2) = (files.clone(), files_title.clone(), win.clone());
-            let gen = Rc::new(std::cell::Cell::new(0u64));
+            let gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let empty2 = empty.clone();
             entry.connect_search_changed(move |e| {
                 r();
                 let q = e.text().to_string();
-                gen.set(gen.get() + 1);
-                let my = gen.get();
+                use std::sync::atomic::Ordering;
+                let my = gen.fetch_add(1, Ordering::SeqCst) + 1;
                 while let Some(c) = files.first_child() { files.remove(&c); }
                 files.set_visible(false);
                 files_title.set_visible(false);
                 if q.trim().chars().count() < 2 { return; }
-                let (files, files_title, gen, win2) = (files.clone(), files_title.clone(), gen.clone(), win2.clone());
+                let (files, files_title, gen, win2, empty3) = (files.clone(), files_title.clone(), gen.clone(), win2.clone(), empty2.clone());
+                let gen2 = gen.clone();
                 util::run_async(
                     move || {
+                        // petite attente : on ne cherche pas à chaque lettre tapée vite
+                        std::thread::sleep(std::time::Duration::from_millis(300));
                         let home = glib::home_dir();
-                        claude_core::files::search(&home, &q, 6, 4000)
+                        let stale = || gen2.load(Ordering::SeqCst) != my;
+                        if stale() { return Vec::new(); }
+                        claude_core::files::search(&home, &q, 6, 4000, &stale)
                     },
                     move |found| {
-                        if gen.get() != my { return; } // une recherche plus récente a remplacé celle-ci
+                        if gen.load(Ordering::SeqCst) != my { return; } // une recherche plus récente a remplacé celle-ci
+                        if !found.is_empty() { empty3.set_visible(false); }
                         files_title.set_visible(!found.is_empty());
                         files.set_visible(!found.is_empty());
                         for p in found {
@@ -294,6 +301,6 @@ fn app_tile(a: &App, _win: &gtk::ApplicationWindow) -> gtk::FlowBoxChild {
     let child = gtk::FlowBoxChild::new();
     child.set_child(Some(&v));
     child.set_tooltip_text(Some(&a.name));
-    unsafe { child.set_data("cmd", exec_cmdline(&a.exec)); }
+    unsafe { child.set_data("cmd", dock::app_cmdline(a)); }
     child
 }

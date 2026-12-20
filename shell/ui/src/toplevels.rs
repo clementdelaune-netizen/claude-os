@@ -129,8 +129,11 @@ pub fn start(updates: Sender<Vec<Window>>, cmds: Receiver<Cmd>) {
             if let Some(guard) = conn.prepare_read() {
                 let fd = guard.connection_fd();
                 let mut pfd = [libc_pollfd(fd)];
-                if poll(&mut pfd, 100) > 0 {
-                    let _ = guard.read();
+                if poll(&mut pfd, 200) > 0 {
+                    // POLLERR | POLLHUP | POLLNVAL : le compositeur est parti
+                    if pfd[0].revents & (0x8 | 0x10 | 0x20) != 0 || guard.read().is_err() {
+                        return;
+                    }
                 }
             }
             if queue.dispatch_pending(&mut st).is_err() {

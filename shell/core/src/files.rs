@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 /// Cherche les fichiers et dossiers dont le nom contient `q` (sans casse ni accents),
 /// en ignorant les dossiers cachés. S'arrête après `limit` résultats ou `max_dirs` dossiers lus.
-pub fn search(root: &Path, q: &str, limit: usize, max_dirs: usize) -> Vec<PathBuf> {
+/// `stop` est consulté à chaque dossier : s'il renvoie true, la recherche s'arrête (recherche remplacée).
+pub fn search(root: &Path, q: &str, limit: usize, max_dirs: usize, stop: &dyn Fn() -> bool) -> Vec<PathBuf> {
     let q = crate::search::normalize(q.trim());
     let mut out = Vec::new();
     if q.is_empty() || limit == 0 {
@@ -14,7 +15,7 @@ pub fn search(root: &Path, q: &str, limit: usize, max_dirs: usize) -> Vec<PathBu
     let mut seen_dirs = 0;
     while let Some(dir) = queue.pop_front() {
         seen_dirs += 1;
-        if seen_dirs > max_dirs {
+        if seen_dirs > max_dirs || stop() {
             break;
         }
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
@@ -52,11 +53,12 @@ mod tests {
         std::fs::write(d.join("Documents/Écoles/rapport-ecole.pdf"), "").unwrap();
         std::fs::write(d.join("Documents/notes.txt"), "").unwrap();
         std::fs::write(d.join(".cache/ecole-cachee.txt"), "").unwrap();
-        let mut r: Vec<String> = search(&d, "ECOLE", 10, 100).iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().to_string()).collect();
+        let mut r: Vec<String> = search(&d, "ECOLE", 10, 100, &|| false).iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().to_string()).collect();
         r.sort();
         assert_eq!(r, vec!["Documents/Écoles", "Documents/Écoles/rapport-ecole.pdf"]);
-        assert_eq!(search(&d, "ecole", 1, 100).len(), 1);
-        assert!(search(&d, " ", 10, 100).is_empty());
-        assert!(search(Path::new("/nexiste/pas"), "x", 10, 100).is_empty());
+        assert_eq!(search(&d, "ecole", 1, 100, &|| false).len(), 1);
+        assert!(search(&d, " ", 10, 100, &|| false).is_empty());
+        assert!(search(&d, "ecole", 10, 100, &|| true).is_empty());
+        assert!(search(Path::new("/nexiste/pas"), "x", 10, 100, &|| false).is_empty());
     }
 }

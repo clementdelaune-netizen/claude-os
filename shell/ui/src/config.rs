@@ -6,6 +6,11 @@ pub struct Config {
     pub theme: String,
     pub wallpaper: Option<String>,
     pub pinned: Vec<String>,
+    pub night: bool,
+    pub night_start: (u8, u8),
+    pub night_end: (u8, u8),
+    pub widgets: Vec<String>,
+    pub city: String,
 }
 
 fn path() -> PathBuf {
@@ -17,7 +22,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::parse("") };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new() };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -25,6 +30,11 @@ impl Config {
                         "theme" if v.trim() == "light" || v.trim() == "dark" => c.theme = v.trim().into(),
                         "wallpaper" if !v.trim().is_empty() => c.wallpaper = Some(v.trim().into()),
                         "pinned" => c.pinned = claude_core::pins::parse(v),
+                        "night" => c.night = v.trim() == "1",
+                        "night_start" => if let Some(t) = claude_core::night::parse_time(v) { c.night_start = t },
+                        "night_end" => if let Some(t) = claude_core::night::parse_time(v) { c.night_end = t },
+                        "widgets" => c.widgets = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+                        "city" => c.city = v.trim().to_string(),
                         _ => {}
                     }
                 }
@@ -38,10 +48,24 @@ impl Config {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let mut s = format!("theme={}\npinned={}\n", self.theme, claude_core::pins::serialize(&self.pinned));
+        use claude_core::night::format_time;
+        let mut s = format!(
+            "theme={}\npinned={}\nnight={}\nnight_start={}\nnight_end={}\nwidgets={}\ncity={}\n",
+            self.theme,
+            claude_core::pins::serialize(&self.pinned),
+            if self.night { 1 } else { 0 },
+            format_time(self.night_start.0, self.night_start.1),
+            format_time(self.night_end.0, self.night_end.1),
+            self.widgets.join(","),
+            self.city.replace('\n', " ")
+        );
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));
         }
-        let _ = std::fs::write(p, s);
+        // écriture atomique : un fichier temporaire puis renommage
+        let tmp = p.with_extension("tmp");
+        if std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::rename(&tmp, &p);
+        }
     }
 }

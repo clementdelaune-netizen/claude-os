@@ -6,13 +6,18 @@ pub struct App {
     pub name: String,
     pub exec: String,
     pub icon: Option<String>,
+    pub terminal: bool,
 }
 
 pub fn parse_desktop(text: &str, lang: &str) -> Option<App> {
     let mut in_entry = false;
     let (mut name, mut name_lang, mut exec, mut icon) = (None, None, None, None);
     let mut typ = None;
-    let lkey = format!("Name[{lang}]");
+    let (mut name_region, mut terminal, mut only, mut not, mut try_exec) = (None, false, None, None, None);
+    // "fr_FR" → clés Name[fr_FR] puis Name[fr]
+    let short = lang.split(['_', '.', '@']).next().unwrap_or(lang);
+    let rkey = format!("Name[{}]", lang.split(['.', '@']).next().unwrap_or(lang));
+    let lkey = format!("Name[{short}]");
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
@@ -30,6 +35,11 @@ pub fn parse_desktop(text: &str, lang: &str) -> Option<App> {
             "Icon" if !v.is_empty() => icon = Some(v.to_string()),
             "Type" => typ = Some(v.to_string()),
             "NoDisplay" | "Hidden" if v.eq_ignore_ascii_case("true") => return None,
+            "Terminal" => terminal = v.eq_ignore_ascii_case("true"),
+            "OnlyShowIn" => only = Some(v.to_string()),
+            "NotShowIn" => not = Some(v.to_string()),
+            "TryExec" => try_exec = Some(v.to_string()),
+            _ if k == rkey && rkey != lkey => name_region = Some(v.to_string()),
             _ if k == lkey => name_lang = Some(v.to_string()),
             _ => {}
         }
@@ -37,7 +47,23 @@ pub fn parse_desktop(text: &str, lang: &str) -> Option<App> {
     if typ.as_deref().is_some_and(|t| t != "Application") {
         return None;
     }
-    Some(App { id: String::new(), name: name_lang.or(name)?, exec: exec?, icon })
+    let ours = |list: &str| list.split(';').any(|d| matches!(d.trim().to_ascii_lowercase().as_str(), "labwc" | "wlroots"));
+    if only.as_deref().is_some_and(|l| !ours(l)) || not.as_deref().is_some_and(ours) {
+        return None;
+    }
+    if let Some(t) = try_exec {
+        if !program_exists(&t) {
+            return None;
+        }
+    }
+    Some(App { id: String::new(), name: name_region.or(name_lang).or(name)?, exec: exec?, icon, terminal })
+}
+
+fn program_exists(p: &str) -> bool {
+    if p.contains('/') {
+        return std::path::Path::new(p).exists();
+    }
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
 }
 
 /// Les dossiers sont lus dans l'ordre : le premier qui fournit un id gagne.
@@ -123,6 +149,21 @@ mod tests {
         assert!(parse_desktop("[Desktop Entry]\nExec=x\n", "fr").is_none());
         assert!(parse_desktop("n'importe quoi", "fr").is_none());
         assert!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\nExec=x\n", "fr").is_none());
+    }
+
+    #[test]
+    fn terminal_and_region_names_and_show_in() {
+        let a = parse_desktop("[Desktop Entry]\nName=Htop\nName[fr_FR]=Moniteur\nExec=htop\nTerminal=true\n", "fr_FR").unwrap();
+        assert!(a.terminal);
+        assert_eq!(a.name, "Moniteur");
+        let a = parse_desktop("[Desktop Entry]\nName=X\nName[fr]=Xfr\nExec=x\n", "fr_FR").unwrap();
+        assert_eq!(a.name, "Xfr");
+        assert!(!a.terminal);
+        assert!(parse_desktop("[Desktop Entry]\nName=G\nExec=g\nOnlyShowIn=GNOME;KDE;\n", "fr").is_none());
+        assert!(parse_desktop("[Desktop Entry]\nName=G\nExec=g\nOnlyShowIn=GNOME;labwc;\n", "fr").is_some());
+        assert!(parse_desktop("[Desktop Entry]\nName=G\nExec=g\nNotShowIn=labwc;\n", "fr").is_none());
+        assert!(parse_desktop("[Desktop Entry]\nName=G\nExec=g\nTryExec=/nexiste/pas\n", "fr").is_none());
+        assert!(parse_desktop("[Desktop Entry]\nName=G\nExec=g\nTryExec=sh\n", "fr").is_some());
     }
 
     #[test]
