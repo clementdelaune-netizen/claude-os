@@ -23,6 +23,7 @@ pub struct Config {
     pub startup_apps: Vec<String>,
     pub kb_layout: String,
     pub mouse_speed: i32,
+    pub recent: Vec<String>,
 }
 
 fn path() -> PathBuf {
@@ -34,7 +35,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0 };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new() };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -58,6 +59,7 @@ impl Config {
                         "dock_size" if ["petit", "moyen", "grand"].contains(&v.trim()) => c.dock_size = v.trim().into(),
                         "startup_apps" => c.startup_apps = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
                         "kb_layout" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') => c.kb_layout = v.trim().into(),
+                        "recent" => c.recent = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(6).collect(),
                         "mouse_speed" => if let Ok(n) = v.trim().parse::<i32>() { c.mouse_speed = n.clamp(-10, 10) },
                         _ => {}
                     }
@@ -92,6 +94,7 @@ impl Config {
             "text_scale={}\nidle_screen={}\nidle_sleep={}\ndock_size={}\nstartup_apps={}\nkb_layout={}\nmouse_speed={}\n",
             self.text_scale, self.idle_screen, self.idle_sleep, self.dock_size, self.startup_apps.join(","), self.kb_layout, self.mouse_speed
         ));
+        s.push_str(&format!("recent={}\n", self.recent.join(",")));
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));
         }

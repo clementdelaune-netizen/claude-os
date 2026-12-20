@@ -1,5 +1,8 @@
 //! Logique de claude-shell, sans interface graphique (testable).
 pub mod apps;
+pub mod battery;
+pub mod calc;
+pub mod notifs;
 pub mod clock;
 pub mod files;
 pub mod guard;

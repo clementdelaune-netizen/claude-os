@@ -42,6 +42,46 @@ impl StartMenu {
         entry.add_css_class("menu-search");
         card.append(&entry);
 
+        // calcul (« 12*8 ») et recherche sur le web
+        let calc_btn = gtk::Button::new();
+        calc_btn.add_css_class("search-extra");
+        calc_btn.set_visible(false);
+        card.append(&calc_btn);
+        let web_btn = gtk::Button::new();
+        web_btn.add_css_class("search-extra");
+        web_btn.set_visible(false);
+        card.append(&web_btn);
+        {
+            let win2 = win.clone();
+            calc_btn.connect_clicked(move |b| {
+                if let Some(r) = unsafe { b.data::<String>("result").map(|p| p.as_ref().clone()) } {
+                    copy_text(&r);
+                    win2.set_visible(false);
+                }
+            });
+            let win2 = win.clone();
+            web_btn.connect_clicked(move |b| {
+                if let Some(url) = unsafe { b.data::<String>("url").map(|p| p.as_ref().clone()) } {
+                    open_url(&url);
+                    win2.set_visible(false);
+                }
+            });
+        }
+
+        // applis récentes (menu vide)
+        let recent_title = gtk::Label::new(Some("Récents"));
+        recent_title.add_css_class("section-title");
+        recent_title.set_halign(gtk::Align::Start);
+        card.append(&recent_title);
+        let recent_flow = gtk::FlowBox::new();
+        recent_flow.set_max_children_per_line(6);
+        recent_flow.set_min_children_per_line(6);
+        recent_flow.set_selection_mode(gtk::SelectionMode::None);
+        recent_flow.set_homogeneous(true);
+        recent_flow.set_activate_on_single_click(true);
+        recent_flow.add_css_class("app-grid");
+        card.append(&recent_flow);
+
         let title = gtk::Label::new(Some("Applications"));
         title.add_css_class("section-title");
         title.set_halign(gtk::Align::Start);
@@ -137,14 +177,51 @@ impl StartMenu {
         let apps: Rc<RefCell<Vec<App>>> = Rc::new(RefCell::new(Vec::new()));
         let refill: Rc<dyn Fn()> = {
             let (apps, flow, entry, empty, win) = (apps.clone(), flow.clone(), entry.clone(), empty.clone(), win.clone());
+            let (recent_flow, recent_title, calc_btn, web_btn) = (recent_flow.clone(), recent_title.clone(), calc_btn.clone(), web_btn.clone());
             let shw = Rc::downgrade(sh);
             Rc::new(move || {
                 while let Some(c) = flow.first_child() { flow.remove(&c); }
+                while let Some(c) = recent_flow.first_child() { recent_flow.remove(&c); }
                 let list = apps.borrow();
-                let found = search::filter(&list, &entry.text());
-                empty.set_visible(found.is_empty());
+                let q = entry.text().to_string();
+                // récents : seulement quand on n'a rien tapé
+                let recent: Vec<String> = shw.upgrade().map(|s| s.config.borrow().recent.clone()).unwrap_or_default();
+                let mut nrec = 0;
+                if q.trim().is_empty() {
+                    for id in &recent {
+                        if let Some(a) = list.iter().find(|a| &a.id == id) {
+                            let t = app_tile(a, &win);
+                            unsafe { t.set_data("id", a.id.clone()); }
+                            recent_flow.append(&t);
+                            nrec += 1;
+                        }
+                    }
+                }
+                recent_flow.set_visible(nrec > 0);
+                recent_title.set_visible(nrec > 0);
+                // calcul
+                match claude_core::calc::eval(&q) {
+                    Some(v) => {
+                        let r = claude_core::calc::format(v);
+                        calc_btn.set_label(&format!("=  {r}     (clic : copier le résultat)"));
+                        unsafe { calc_btn.set_data("result", r); }
+                        calc_btn.set_visible(true);
+                    }
+                    None => calc_btn.set_visible(false),
+                }
+                // recherche web
+                if q.trim().chars().count() >= 2 && calc_btn.is_visible() == false {
+                    web_btn.set_label(&format!("Rechercher « {} » sur le web", q.trim()));
+                    unsafe { web_btn.set_data("url", claude_core::calc::web_search_url(&q)); }
+                    web_btn.set_visible(true);
+                } else {
+                    web_btn.set_visible(false);
+                }
+                let found = search::filter(&list, &q);
+                empty.set_visible(found.is_empty() && !calc_btn.is_visible() && !web_btn.is_visible());
                 for a in found {
                     let tile = app_tile(a, &win);
+                    unsafe { tile.set_data("id", a.id.clone()); }
                     if let Some(sh) = shw.upgrade() {
                         let (id, t2) = (a.id.clone(), tile.downgrade());
                         let g = gtk::GestureClick::new();
@@ -201,26 +278,39 @@ impl StartMenu {
             });
         }
         {
-            let (flow, win) = (flow.clone(), win.clone());
+            let (flow, win, calc_btn, web_btn) = (flow.clone(), win.clone(), calc_btn.clone(), web_btn.clone());
             entry.connect_activate(move |_| {
-                if let Some(c) = flow.selected_children().first() {
+                if calc_btn.is_visible() {
+                    calc_btn.emit_clicked();
+                } else if let Some(c) = flow.selected_children().first() {
                     c.activate();
+                } else if web_btn.is_visible() {
+                    web_btn.emit_clicked();
                 } else {
                     win.set_visible(false);
                 }
             });
         }
-        flow.connect_child_activated(|_, child| {
-            child.child().and_then(|c| c.first_child()).map(|_| ());
-            unsafe {
-                if let Some(cmd) = child.data::<Vec<String>>("cmd") {
-                    util::spawn(cmd.as_ref());
+        for f in [&flow, &recent_flow] {
+            let shw = Rc::downgrade(sh);
+            f.connect_child_activated(move |_, child| {
+                unsafe {
+                    if let Some(cmd) = child.data::<Vec<String>>("cmd") {
+                        util::spawn(cmd.as_ref());
+                    }
+                    if let (Some(id), Some(sh)) = (child.data::<String>("id").map(|p| p.as_ref().clone()), shw.upgrade()) {
+                        let mut c = sh.config.borrow_mut();
+                        c.recent.retain(|x| *x != id);
+                        c.recent.insert(0, id);
+                        c.recent.truncate(6);
+                        c.save();
+                    }
                 }
-            }
-            if let Some(w) = child.root().and_downcast::<gtk::Window>() {
-                w.set_visible(false);
-            }
-        });
+                if let Some(w) = child.root().and_downcast::<gtk::Window>() {
+                    w.set_visible(false);
+                }
+            });
+        }
 
         let keys = gtk::EventControllerKey::new();
         {
@@ -303,4 +393,22 @@ fn app_tile(a: &App, _win: &gtk::ApplicationWindow) -> gtk::FlowBoxChild {
     child.set_tooltip_text(Some(&a.name));
     unsafe { child.set_data("cmd", dock::app_cmdline(a)); }
     child
+}
+
+/// Copie un texte dans le presse-papiers.
+pub fn copy_text(t: &str) {
+    if let Ok(mut c) = std::process::Command::new("wl-copy").stdin(std::process::Stdio::piped()).spawn() {
+        use std::io::Write;
+        if let Some(mut i) = c.stdin.take() { let _ = i.write_all(t.as_bytes()); }
+        std::thread::spawn(move || { let _ = c.wait(); });
+    }
+}
+
+/// Ouvre une adresse web (Chrome s'il est installé, sinon le navigateur par défaut).
+pub fn open_url(url: &str) {
+    let chrome = ["google-chrome", "google-chrome-stable"].into_iter().find(|b| glib::find_program_in_path(b).is_some());
+    match chrome {
+        Some(b) => util::spawn_str(&[b, url]),
+        None => util::spawn_str(&["xdg-open", url]),
+    }
 }

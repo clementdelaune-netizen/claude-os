@@ -107,3 +107,6 @@ button.file-row { padding: 6px 10px; border-radius: 10px; }
 button.desk-icon { background: none; border: none; box-shadow: none; color: white; text-shadow: 0 1px 4px rgba(0,0,0,0.7); padding: 6px; border-radius: 10px; min-width: 84px; }
 button.desk-icon:hover { background: rgba(255,255,255,0.12); }
 button.accent-dot { min-width: 26px; min-height: 26px; border-radius: 13px; padding: 0; border: 2px solid @cs_border; }
+
+button.search-extra { background: @cs_hover; border-radius: 12px; padding: 10px 14px; font-weight: 600; box-shadow: none; border: none; }
+button.search-extra:hover { background: alpha(@cs_accent, 0.25); }
