@@ -52,7 +52,7 @@ fi
 
 # Fichiers de Claude OS
 install -Dm755 "$W/debs/claude-shell" "$R/usr/bin/claude-shell"
-for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
+for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session claude-greeter; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
 install -Dm755 "$HERE/packaging/chrome-setup/claude-chrome-setup" "$R/usr/bin/claude-chrome-setup"
 install -Dm755 "$HERE/packaging/chrome-setup/chrome-install" "$R/usr/libexec/claude-os/chrome-install"
 install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/etc/systemd/system/claude-chrome-setup.service"
@@ -80,13 +80,15 @@ mkdir -p "$R/etc/xdg/labwc" "$R/usr/share/themes"
 cp "$HERE"/config/labwc/* "$R/etc/xdg/labwc/"
 cp -r "$HERE/config/labwc-theme/Claude" "$R/usr/share/themes/"
 install -Dm644 "$HERE/config/system/greetd.toml" "$R/etc/greetd/config.toml"
+install -Dm644 "$HERE/config/system/gtkgreet.css" "$R/etc/greetd/gtkgreet.css"
+install -Dm644 "$HERE/config/system/labwc-portals.conf" "$R/etc/xdg/xdg-desktop-portal/labwc-portals.conf"
 install -Dm644 "$HERE/config/system/zram-generator.conf" "$R/etc/systemd/zram-generator.conf"
 install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-4.0/settings.ini"
 install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-3.0/settings.ini"
 A="$R/usr/local/share/applications"; mkdir -p "$A"
 install -m644 "$HERE/config/system/rustyfiles.desktop" "$HERE/config/system/foot.desktop" "$HERE/config/system/install-claude-os.desktop" "$A/"
 # applis techniques masquées du menu
-for id in blueman-adapters blueman-manager-applet cups system-config-printer-applet libreoffice-xsltfilter libreoffice-startcenter footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland; do
+for id in blueman-adapters blueman-manager-applet cups system-config-printer-applet libreoffice-xsltfilter libreoffice-startcenter footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland lxpolkit org.kde.kdeconnect.sms org.kde.kdeconnect.handler org.kde.kdeconnect.daemon org.kde.kdeconnect.nonplasma org.kde.kdeconnect-settings gnome-software-local-file-packagekit org.gnome.Software.local-file display-im6.q16 bleachbit-root zathura org.pwmt.zathura; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$id" > "$A/$id.desktop"
 done
 # Installateur
@@ -106,6 +108,11 @@ sed -i "s/^user = \"_greetd\"/user = \"$(id -un _greetd 2>/dev/null || echo gree
 systemctl enable greetd.service NetworkManager.service claude-chrome-setup.service systemd-timesyncd.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target
 systemctl mask motd-news.timer >/dev/null 2>&1 || true
+# l'écran de connexion (cage) a besoin de l'écran et du clavier
+usermod -aG video,render,input "$(id -un _greetd 2>/dev/null || echo greeter)" 2>/dev/null || true
+# démarrage plus rapide : on n'attend pas le réseau
+systemctl mask NetworkManager-wait-online.service systemd-networkd-wait-online.service >/dev/null 2>&1 || true
+systemctl enable ufw.service power-profiles-daemon.service >/dev/null 2>&1 || true
 printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
 # réseau : NetworkManager gère tout
 mkdir -p /etc/NetworkManager/conf.d; printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-claude.conf

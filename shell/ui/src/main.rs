@@ -9,6 +9,7 @@ mod tray;
 mod widgets;
 mod util;
 mod wallpaper;
+mod welcome;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -244,6 +245,12 @@ fn main() -> glib::ExitCode {
             *sh.menu.borrow_mut() = Some(startmenu::StartMenu::new(&sh));
             dock::build(&sh);
             sh.launch_startup_apps();
+            // guide de bienvenue au premier démarrage (pas pendant l'essai sur clé USB)
+            let live = std::fs::read_to_string("/proc/cmdline").map(|c| c.contains("boot=casper")).unwrap_or(false);
+            if !sh.config.borrow().welcomed && !live && std::env::var_os("CLAUDE_SHELL_NO_WELCOME").is_none() {
+                let sh2 = sh.clone();
+                glib::timeout_add_seconds_local_once(3, move || welcome::show(&sh2));
+            }
             *s2.borrow_mut() = Some(sh);
             // garde l'application en vie même sans fenêtre « normale »
             std::mem::forget(app.hold());

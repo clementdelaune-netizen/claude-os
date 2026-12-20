@@ -1,0 +1,8 @@
+#!/bin/sh
+# Écran de connexion Claude OS : après « Se déconnecter », ou pour se connecter avec un autre compte.
+export XKB_DEFAULT_LAYOUT=fr GTK_THEME=Adwaita:dark LANG=fr_FR.UTF-8
+if command -v cage >/dev/null 2>&1 && command -v gtkgreet >/dev/null 2>&1; then
+  cage -s -- gtkgreet -c claude-session -s /etc/greetd/gtkgreet.css && exit 0
+fi
+# secours : connexion en mode texte
+exec agreety --cmd claude-session

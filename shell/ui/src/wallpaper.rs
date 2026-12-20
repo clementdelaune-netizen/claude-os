@@ -26,6 +26,7 @@ pub fn build(sh: &ShellRef) {
     win.set_child(Some(&overlay));
     win.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::OnDemand);
     *sh.wallpaper_pic.borrow_mut() = Some(pic.clone());
+    animation(sh, &overlay);
     crate::widgets::build(sh, &overlay);
 
     // clic droit : menu du bureau
@@ -128,4 +129,40 @@ pub fn set_picture(pic: &gtk::Picture, path: Option<&str>) {
             pic.set_paintable(Some(&tex));
         },
     );
+}
+
+/// Fond animé : des taches de couleur douces qui bougent lentement par-dessus le fond.
+/// Peu d'images par seconde pour ménager le petit processeur.
+fn animation(sh: &ShellRef, overlay: &gtk::Overlay) {
+    let da = gtk::DrawingArea::new();
+    da.set_can_target(false);
+    da.set_visible(false);
+    let start = std::time::Instant::now();
+    let shw = std::rc::Rc::downgrade(sh);
+    da.set_draw_func(move |_, cr, w, h| {
+        let t = start.elapsed().as_secs_f64();
+        let accent = shw.upgrade().map(|s| s.config.borrow().accent.clone()).unwrap_or_default();
+        let base = match accent.as_str() { "bleu" => (0.29, 0.56, 0.85), "vert" => (0.25, 0.65, 0.42), "violet" => (0.61, 0.42, 0.84), "rose" => (0.85, 0.38, 0.5), _ => (0.89, 0.53, 0.37) };
+        let blobs = [(0.3, 0.35, 0.023, 0.0, base), (0.7, 0.3, 0.017, 2.0, (0.45, 0.35, 0.75)), (0.5, 0.75, 0.013, 4.0, (0.95, 0.75, 0.45))];
+        for (cx, cy, speed, ph, (r, g, b)) in blobs {
+            let x = (cx + 0.18 * (t * speed * std::f64::consts::TAU + ph).sin()) * w as f64;
+            let y = (cy + 0.12 * (t * speed * 1.3 * std::f64::consts::TAU + ph).cos()) * h as f64;
+            let rad = 0.45 * w.max(h) as f64;
+            let grad = gtk::cairo::RadialGradient::new(x, y, 0.0, x, y, rad);
+            grad.add_color_stop_rgba(0.0, r, g, b, 0.28);
+            grad.add_color_stop_rgba(1.0, r, g, b, 0.0);
+            let _ = cr.set_source(&grad);
+            let _ = cr.paint();
+        }
+    });
+    overlay.add_overlay(&da);
+    let shw = std::rc::Rc::downgrade(sh);
+    // 4 images par seconde suffisent : le mouvement est très lent
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+        let Some(sh) = shw.upgrade() else { return gtk::glib::ControlFlow::Break };
+        let on = sh.config.borrow().anim_wallpaper;
+        if da.is_visible() != on { da.set_visible(on); }
+        if on { da.queue_draw(); }
+        gtk::glib::ControlFlow::Continue
+    });
 }

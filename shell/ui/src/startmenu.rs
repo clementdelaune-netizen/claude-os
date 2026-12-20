@@ -137,6 +137,7 @@ impl StartMenu {
             foot.append(&b);
         }
         for (icon, tip, cmd) in [
+            ("system-log-out-symbolic", "Se déconnecter / changer de compte", vec!["labwc", "--exit"]),
             ("system-lock-screen-symbolic", "Verrouiller", vec!["claude-lock"]),
             ("system-reboot-symbolic", "Redémarrer", vec!["systemctl", "reboot"]),
             ("system-shutdown-symbolic", "Éteindre", vec!["systemctl", "poweroff"]),

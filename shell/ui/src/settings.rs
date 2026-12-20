@@ -42,7 +42,7 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&updates_page(), Some("updates"), "Mises à jour");
     stack.add_titled(&access_page(), Some("access"), "Accessibilité");
     stack.add_titled(&phone_page(), Some("phone"), "Téléphone");
-    stack.add_titled(&about_page(), Some("about"), "À propos");
+    stack.add_titled(&about_page(sh), Some("about"), "À propos");
     stack.connect_visible_child_name_notify(move |s| {
         if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
     });
@@ -414,8 +414,15 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     sc
 }
 
-fn about_page() -> gtk::ScrolledWindow {
+fn about_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     let (sc, v) = page("À propos");
+    {
+        let b = gtk::Button::with_label("Revoir le guide de bienvenue");
+        b.set_halign(gtk::Align::Start);
+        let sh2 = sh.clone();
+        b.connect_clicked(move |_| crate::welcome::show(&sh2));
+        v.append(&b);
+    }
     let logo = gtk::Image::from_file("/usr/share/claude-os/logo.svg");
     logo.set_pixel_size(96);
     logo.set_halign(gtk::Align::Start);
