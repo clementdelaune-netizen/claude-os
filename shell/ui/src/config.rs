@@ -24,6 +24,15 @@ pub struct Config {
     pub kb_layout: String,
     pub mouse_speed: i32,
     pub recent: Vec<String>,
+    pub dock_top: bool,
+    pub corner: u32,
+    pub transparency: bool,
+    pub font: String,
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+    pub notif_sound: String,
+    pub anim_wallpaper: bool,
+    pub welcomed: bool,
 }
 
 fn path() -> PathBuf {
@@ -35,7 +44,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new() };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new(), dock_top: false, corner: 14, transparency: false, font: "Inter".into(), cursor_theme: "Adwaita".into(), cursor_size: 24, notif_sound: "message".into(), anim_wallpaper: false, welcomed: false };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -60,6 +69,15 @@ impl Config {
                         "startup_apps" => c.startup_apps = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
                         "kb_layout" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') => c.kb_layout = v.trim().into(),
                         "recent" => c.recent = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(6).collect(),
+                        "dock_top" => c.dock_top = v.trim() == "1",
+                        "corner" => if let Ok(n) = v.trim().parse::<u32>() { c.corner = n.min(30) },
+                        "transparency" => c.transparency = v.trim() == "1",
+                        "font" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || " -_".contains(ch)) => c.font = v.trim().into(),
+                        "cursor_theme" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || " -_".contains(ch)) => c.cursor_theme = v.trim().into(),
+                        "cursor_size" => if let Ok(n) = v.trim().parse::<u32>() { c.cursor_size = n.clamp(16, 96) },
+                        "notif_sound" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || " -_".contains(ch)) => c.notif_sound = v.trim().into(),
+                        "anim_wallpaper" => c.anim_wallpaper = v.trim() == "1",
+                        "welcomed" => c.welcomed = v.trim() == "1",
                         "mouse_speed" => if let Ok(n) = v.trim().parse::<i32>() { c.mouse_speed = n.clamp(-10, 10) },
                         _ => {}
                     }
@@ -95,6 +113,10 @@ impl Config {
             self.text_scale, self.idle_screen, self.idle_sleep, self.dock_size, self.startup_apps.join(","), self.kb_layout, self.mouse_speed
         ));
         s.push_str(&format!("recent={}\n", self.recent.join(",")));
+        s.push_str(&format!(
+            "dock_top={}\ncorner={}\ntransparency={}\nfont={}\ncursor_theme={}\ncursor_size={}\nnotif_sound={}\nanim_wallpaper={}\nwelcomed={}\n",
+            self.dock_top as u8, self.corner, self.transparency as u8, self.font, self.cursor_theme, self.cursor_size, self.notif_sound, self.anim_wallpaper as u8, self.welcomed as u8
+        ));
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));
         }

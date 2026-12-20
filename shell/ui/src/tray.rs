@@ -7,9 +7,12 @@ use crate::{util, ShellRef};
 
 pub fn read_volume_now() -> Option<(u8, bool)> { read_volume() }
 
-pub fn build(_sh: &ShellRef) -> gtk::Box {
+pub fn build(sh: &ShellRef) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     b.add_css_class("tray");
+    b.append(&clipboard_button(sh));
+    b.append(&notif_button());
+    if let Some(bat) = battery_widget() { b.append(&bat); }
     b.append(&wifi_button());
     b.append(&volume_button());
     b.append(&clock_button());
@@ -341,5 +344,144 @@ fn clock_button() -> gtk::MenuButton {
     };
     tick();
     glib::timeout_add_seconds_local(5, move || { tick(); glib::ControlFlow::Continue });
+    mb
+}
+
+/// Batterie (seulement s'il y en a une) : icône + pourcentage, mis à jour toutes les 30 s.
+fn battery_widget() -> Option<gtk::Box> {
+    let first = claude_core::battery::read()?;
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    b.add_css_class("tray-item");
+    let img = gtk::Image::from_icon_name(&claude_core::battery::icon(&first));
+    img.set_pixel_size(18);
+    let l = gtk::Label::new(Some(&format!("{} %", first.percent)));
+    l.add_css_class("clock-date");
+    b.append(&img);
+    b.append(&l);
+    b.set_tooltip_text(Some("Batterie"));
+    glib::timeout_add_seconds_local(30, move || {
+        if let Some(bt) = claude_core::battery::read() {
+            img.set_icon_name(Some(&claude_core::battery::icon(&bt)));
+            l.set_text(&format!("{} %{}", bt.percent, if bt.charging { " ⚡" } else { "" }));
+        }
+        glib::ControlFlow::Continue
+    });
+    Some(b)
+}
+
+fn dnd_on() -> bool {
+    util::output(&["makoctl", "mode"]).map(|o| o.lines().any(|l| l.trim() == "do-not-disturb")).unwrap_or(false)
+}
+
+/// Centre de notifications : historique + « Ne pas déranger ».
+fn notif_button() -> gtk::MenuButton {
+    let (mb, img) = tray_button(if dnd_on() { "notifications-disabled-symbolic" } else { "preferences-system-notifications-symbolic" }, "Notifications");
+    let (pop, v) = panel("Notifications");
+    pop.set_size_request(320, -1);
+    let dnd = gtk::Switch::new();
+    dnd.set_active(dnd_on());
+    let r = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let l = gtk::Label::new(Some("Ne pas déranger"));
+    l.set_hexpand(true);
+    l.set_xalign(0.0);
+    r.append(&l);
+    r.append(&dnd);
+    v.append(&r);
+    {
+        let img = img.clone();
+        dnd.connect_active_notify(move |s| {
+            util::spawn_str(&["makoctl", "mode", if s.is_active() { "-a" } else { "-r" }, "do-not-disturb"]);
+            img.set_icon_name(Some(if s.is_active() { "notifications-disabled-symbolic" } else { "preferences-system-notifications-symbolic" }));
+        });
+    }
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let sc = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).max_content_height(360).propagate_natural_height(true).build();
+    v.append(&sc);
+    pop.connect_show(move |_| {
+        while let Some(c) = list.first_child() { list.remove(&c); }
+        let hist = util::output(&["makoctl", "history"]).map(|o| claude_core::notifs::parse_history(&o)).unwrap_or_default();
+        if hist.is_empty() {
+            let e = gtk::Label::new(Some("Aucune notification pour l'instant."));
+            e.add_css_class("dim");
+            list.append(&e);
+        }
+        for n in hist.iter().take(20) {
+            let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            card.add_css_class("notif-card");
+            let t = gtk::Label::new(Some(&n.summary));
+            t.set_xalign(0.0);
+            t.set_wrap(true);
+            t.add_css_class("accent-text");
+            card.append(&t);
+            if !n.body.is_empty() {
+                let b = gtk::Label::new(Some(&n.body));
+                b.set_xalign(0.0);
+                b.set_wrap(true);
+                card.append(&b);
+            }
+            if !n.app.is_empty() {
+                let a = gtk::Label::new(Some(&n.app));
+                a.set_xalign(0.0);
+                a.add_css_class("dim");
+                card.append(&a);
+            }
+            list.append(&card);
+        }
+    });
+    mb.set_popover(Some(&pop));
+    mb
+}
+
+/// Presse-papiers : les derniers textes copiés (Win + V).
+fn clipboard_button(sh: &ShellRef) -> gtk::MenuButton {
+    let (mb, _img) = tray_button("edit-paste-symbolic", "Presse-papiers (Win + V)");
+    let (pop, v) = panel("Presse-papiers");
+    pop.set_size_request(320, -1);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let sc = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).max_content_height(360).propagate_natural_height(true).build();
+    v.append(&sc);
+    let wipe = gtk::Button::with_label("Vider l'historique");
+    wipe.add_css_class("small");
+    wipe.set_halign(gtk::Align::End);
+    v.append(&wipe);
+    {
+        let pop2 = pop.clone();
+        wipe.connect_clicked(move |_| { util::spawn_str(&["cliphist", "wipe"]); pop2.popdown(); });
+    }
+    {
+        let pop2 = pop.downgrade();
+        pop.connect_show(move |_| {
+            while let Some(c) = list.first_child() { list.remove(&c); }
+            let out = util::output(&["cliphist", "list"]).unwrap_or_default();
+            let lines: Vec<String> = out.lines().take(15).map(|l| l.to_string()).collect();
+            if lines.is_empty() {
+                let e = gtk::Label::new(Some("Rien de copié pour l'instant. Copie un texte (Ctrl + C) et il apparaîtra ici."));
+                e.set_wrap(true);
+                e.add_css_class("dim");
+                list.append(&e);
+            }
+            for line in lines {
+                let preview = line.split_once('\t').map(|(_, p)| p.to_string()).unwrap_or_else(|| line.clone());
+                let short: String = preview.chars().take(60).collect();
+                let b = gtk::Button::with_label(&if preview.chars().count() > 60 { format!("{short}…") } else { short });
+                b.add_css_class("clip-item");
+                if let Some(l) = b.child().and_downcast::<gtk::Label>() { l.set_xalign(0.0); l.set_ellipsize(gtk::pango::EllipsizeMode::End); }
+                let p3 = pop2.clone();
+                b.connect_clicked(move |_| {
+                    // recopie l'élément choisi
+                    if let Ok(mut c) = std::process::Command::new("sh").args(["-c", "cliphist decode | wl-copy"]).stdin(std::process::Stdio::piped()).spawn() {
+                        use std::io::Write;
+                        if let Some(mut i) = c.stdin.take() { let _ = writeln!(i, "{line}"); }
+                        std::thread::spawn(move || { let _ = c.wait(); });
+                    }
+                    if let Some(p) = p3.upgrade() { p.popdown(); }
+                });
+                list.append(&b);
+            }
+        });
+    }
+    mb.set_popover(Some(&pop));
+    let mbw = mb.downgrade();
+    *sh.clipboard_open.borrow_mut() = Some(std::rc::Rc::new(move || { if let Some(m) = mbw.upgrade() { m.popup(); } }));
     mb
 }

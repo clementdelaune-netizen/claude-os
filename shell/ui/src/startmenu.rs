@@ -15,6 +15,7 @@ pub struct StartMenu {
     entry: gtk::SearchEntry,
     apps: Rc<RefCell<Vec<App>>>,
     refill: Rc<dyn Fn()>,
+    card: gtk::Box,
 }
 
 impl StartMenu {
@@ -326,7 +327,14 @@ impl StartMenu {
         }
         win.add_controller(keys);
 
-        StartMenu { win, entry, apps, refill }
+        StartMenu { win, entry, apps, refill, card }
+    }
+
+    /// Place le menu près de la barre (en bas ou en haut).
+    pub fn set_top(&self, top: bool) {
+        self.card.set_valign(if top { gtk::Align::Start } else { gtk::Align::End });
+        self.card.set_margin_bottom(if top { 0 } else { 80 });
+        self.card.set_margin_top(if top { 80 } else { 0 });
     }
 
     pub fn toggle(&self) {

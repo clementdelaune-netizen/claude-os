@@ -174,6 +174,10 @@ pub fn build(sh: &ShellRef) {
     rev.set_child(Some(&bar));
     rev.set_reveal_child(true);
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let strip_top = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    strip_top.set_size_request(420, 8);
+    strip_top.set_visible(false);
+    outer.append(&strip_top);
     outer.append(&rev);
     let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     strip.set_size_request(420, 8);
@@ -201,11 +205,22 @@ pub fn build(sh: &ShellRef) {
         let (pinned_box, running_box, windows, cmd_tx) = (pinned_box.clone(), running_box.clone(), windows.clone(), cmd_tx.clone());
         let shw = Rc::downgrade(sh);
         let (winw, logo) = (win.downgrade(), logo.clone());
+        let (rev2, strip_top2, strip2, bar2) = (rev.clone(), strip_top.clone(), strip.clone(), bar.clone());
         Rc::new(move || {
             let Some(sh) = shw.upgrade() else { return };
             let (isz, autohide) = { let c = sh.config.borrow(); (dock_icon_size(&c.dock_size), c.dock_autohide) };
             logo.set_pixel_size(isz - 6);
-            if let Some(w) = winw.upgrade() { w.set_exclusive_zone(if autohide { 0 } else { isz + 32 }); }
+            let top = sh.config.borrow().dock_top;
+            if let Some(w) = winw.upgrade() {
+                w.set_exclusive_zone(if autohide { 0 } else { isz + 32 });
+                w.set_anchor(Edge::Top, top);
+                w.set_anchor(Edge::Bottom, !top);
+            }
+            strip_top2.set_visible(top);
+            strip2.set_visible(!top);
+            rev2.set_transition_type(if top { gtk::RevealerTransitionType::SlideDown } else { gtk::RevealerTransitionType::SlideUp });
+            if top { bar2.add_css_class("dock-top"); } else { bar2.remove_css_class("dock-top"); }
+            set_menu_direction(bar2.upcast_ref(), if top { gtk::ArrowType::Down } else { gtk::ArrowType::Up });
             let pinned = sh.config.borrow().pinned.clone();
             let apps = all_apps();
             let wins = windows.borrow().clone();
@@ -360,6 +375,16 @@ pub fn build(sh: &ShellRef) {
             }
             glib::ControlFlow::Continue
         });
+    }
+}
+
+/// Les menus de la barre s'ouvrent vers le haut (barre en bas) ou vers le bas (barre en haut).
+fn set_menu_direction(w: &gtk::Widget, dir: gtk::ArrowType) {
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        if let Some(mb) = ch.downcast_ref::<gtk::MenuButton>() { mb.set_direction(dir); }
+        set_menu_direction(&ch, dir);
+        c = ch.next_sibling();
     }
 }
 

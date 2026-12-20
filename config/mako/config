@@ -9,4 +9,8 @@ margin=12
 width=340
 anchor=top-right
 default-timeout=6000
-on-notify=exec sh -c 'grep -qs "^sounds=0" "$HOME/.config/claude-shell/config" || pw-play /usr/share/sounds/freedesktop/stereo/message.oga'
+on-notify=exec sh -c 'c="$HOME/.config/claude-shell/config"; grep -qs "^sounds=0" "$c" && exit 0; f=$(sed -n "s/^notif_sound=//p" "$c"); pw-play "/usr/share/sounds/freedesktop/stereo/${f:-message}.oga"'
+
+[mode=do-not-disturb]
+invisible=1
+on-notify=none

@@ -26,6 +26,7 @@ pub struct Shell {
     pub settings: RefCell<Option<gtk::Window>>,
     pub night_child: RefCell<Option<std::process::Child>>,
     pub idle_child: RefCell<Option<std::process::Child>>,
+    pub clipboard_open: RefCell<Option<Rc<dyn Fn()>>>,
     pub widgets_refresh: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -39,13 +40,31 @@ const LIGHT_CSS: &str = include_str!("../style/light.css");
 
 impl Shell {
     pub fn apply_theme(&self) {
-        let theme = self.config.borrow().theme.clone();
-        let colors = if theme == "light" { LIGHT_CSS } else { DARK_CSS };
-        let accent = ACCENTS.iter().find(|(n, _)| *n == self.config.borrow().accent).map(|(_, c)| *c).unwrap_or("#e2875f");
-        self.css.load_from_string(&format!("{colors}\n@define-color cs_accent {accent};\n{BASE_CSS}"));
+        let c = self.config.borrow().clone();
+        let colors = if c.theme == "light" { LIGHT_CSS } else { DARK_CSS };
+        let accent = ACCENTS.iter().find(|(n, _)| *n == c.accent).map(|(_, col)| *col).unwrap_or("#e2875f");
+        let r = c.corner;
+        let alpha = if c.transparency { 0.82 } else { 1.0 };
+        let extra = format!(
+            "* {{ font-family: \"{font}\", \"Noto Sans\", sans-serif; }}\n\
+             .dock {{ border-radius: {r}px; background-color: alpha(@cs_bg, {alpha}); }}\n\
+             .start-menu {{ border-radius: {r2}px; background-color: alpha(@cs_card, {alpha}); }}\n\
+             popover > contents {{ border-radius: {r}px; background-color: alpha(@cs_card, {alpha2}); }}\n\
+             .dock-item, button.dock-item {{ border-radius: {ri}px; }}\n",
+            font = c.font, r2 = r + 4, ri = (r * 2 / 3).max(2), alpha2 = if c.transparency { 0.9 } else { 1.0 }
+        );
+        self.css.load_from_string(&format!("{colors}\n@define-color cs_accent {accent};\n{BASE_CSS}\n{extra}"));
         if let Some(s) = gtk::Settings::default() {
-            s.set_gtk_application_prefer_dark_theme(theme != "light");
-            s.set_gtk_icon_theme_name(Some(if theme == "light" { "Papirus" } else { "Papirus-Dark" }));
+            s.set_gtk_application_prefer_dark_theme(c.theme != "light");
+            s.set_gtk_icon_theme_name(Some(if c.theme == "light" { "Papirus" } else { "Papirus-Dark" }));
+            s.set_gtk_cursor_theme_name(Some(&c.cursor_theme));
+            s.set_gtk_cursor_theme_size(c.cursor_size as i32);
+            s.set_gtk_font_name(Some(&format!("{} 10", c.font)));
+        }
+        // les autres applis (GTK) suivent aussi
+        for (k, v) in [("font-name", format!("{} 10", c.font)), ("cursor-theme", c.cursor_theme.clone()), ("cursor-size", c.cursor_size.to_string()),
+                       ("color-scheme", if c.theme == "light" { "default".into() } else { "prefer-dark".into() })] {
+            util::spawn(&["gsettings".into(), "set".into(), "org.gnome.desktop.interface".into(), k.into(), v]);
         }
     }
 
@@ -148,13 +167,13 @@ impl Shell {
 
     /// Clavier et souris : fichiers labwc de l'utilisateur, puis rechargement de labwc.
     pub fn apply_input(&self) {
-        let (kb, speed) = { let c = self.config.borrow(); (c.kb_layout.clone(), c.mouse_speed) };
+        let c = self.config.borrow().clone();
         let dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/labwc");
         let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join("environment"), format!("XKB_DEFAULT_LAYOUT={kb}\n"));
+        let _ = std::fs::write(dir.join("environment"), format!("XKB_DEFAULT_LAYOUT={}\nXCURSOR_THEME={}\nXCURSOR_SIZE={}\n", c.kb_layout, c.cursor_theme, c.cursor_size));
         let rc = format!(
-            "<?xml version=\"1.0\"?>\n<labwc_config>\n  <libinput>\n    <device category=\"default\">\n      <pointerSpeed>{:.1}</pointerSpeed>\n    </device>\n  </libinput>\n</labwc_config>\n",
-            speed as f64 / 10.0
+            "<?xml version=\"1.0\"?>\n<labwc_config>\n  <theme><cornerRadius>{}</cornerRadius></theme>\n  <libinput>\n    <device category=\"default\">\n      <pointerSpeed>{:.1}</pointerSpeed>\n    </device>\n  </libinput>\n</labwc_config>\n",
+            c.corner.min(20), c.mouse_speed as f64 / 10.0
         );
         let _ = std::fs::write(dir.join("rc.xml"), rc);
         util::spawn_str(&["labwc", "--reconfigure"]);
@@ -174,6 +193,7 @@ impl Shell {
 
     pub fn toggle_menu(&self) {
         if let Some(m) = self.menu.borrow().as_ref() {
+            m.set_top(self.config.borrow().dock_top);
             m.toggle();
         }
     }
@@ -207,6 +227,7 @@ fn main() -> glib::ExitCode {
                 settings: RefCell::new(None),
                 night_child: RefCell::new(None),
                 idle_child: RefCell::new(None),
+                clipboard_open: RefCell::new(None),
                 widgets_refresh: RefCell::new(None),
             });
             if let Some(display) = gdk::Display::default() {
@@ -231,6 +252,10 @@ fn main() -> glib::ExitCode {
             if let Some(sh) = s2.borrow().as_ref() {
                 settings::show(sh);
             }
+        }
+        if args.iter().any(|a| a == "--clipboard") {
+            let f = s2.borrow().as_ref().and_then(|sh| sh.clipboard_open.borrow().clone());
+            if let Some(f) = f { f(); }
         }
         if args.iter().any(|a| a == "--toggle-menu") {
             if let Some(sh) = s2.borrow().as_ref() {

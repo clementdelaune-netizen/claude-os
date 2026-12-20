@@ -31,11 +31,17 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&dock_page(sh), Some("dock"), "Barre des tâches");
     stack.add_titled(&desktop_page(sh), Some("desktop"), "Bureau et widgets");
     stack.add_titled(&devices_page(), Some("devices"), "Bluetooth et imprimantes");
+    stack.add_titled(&custom_page(sh), Some("custom"), "Personnaliser");
     stack.add_titled(&display_page(sh), Some("display"), "Écran et veille");
     stack.add_titled(&startup_page(sh), Some("startup"), "Applis au démarrage");
     stack.add_titled(&input_page(sh), Some("input"), "Clavier et souris");
     stack.add_titled(&datetime_page(), Some("datetime"), "Date et heure");
     stack.add_titled(&account_page(), Some("account"), "Compte");
+    stack.add_titled(&users_page(), Some("users"), "Autres comptes");
+    stack.add_titled(&security_page(), Some("security"), "Sécurité et famille");
+    stack.add_titled(&updates_page(), Some("updates"), "Mises à jour");
+    stack.add_titled(&access_page(), Some("access"), "Accessibilité");
+    stack.add_titled(&phone_page(), Some("phone"), "Téléphone");
     stack.add_titled(&about_page(), Some("about"), "À propos");
     stack.connect_visible_child_name_notify(move |s| {
         if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
@@ -207,6 +213,7 @@ fn desktop_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     let (sc, v) = page("Bureau et widgets");
     toggle_row(&v, sh, "Icônes sur le bureau", "Dossier perso et Corbeille (double-clic pour ouvrir).", |c| c.desktop_icons, |c, b| c.desktop_icons = b);
     toggle_row(&v, sh, "Sons des notifications", "Un petit son quand une notification arrive.", |c| c.sounds, |c, b| c.sounds = b);
+    notif_sound_row(sh, &v);
     toggle_row(&v, sh, "Son au démarrage", "Un petit son à l'ouverture de la session.", |c| c.startup_sound, |c, b| c.startup_sound = b);
     let t = gtk::Label::new(Some("Widgets"));
     t.add_css_class("section-title");
@@ -299,6 +306,29 @@ fn sound_page() -> gtk::ScrolledWindow {
     sc
 }
 
+const SOUNDS: &[(&str, &str)] = &[("message", "Message"), ("bell", "Cloche"), ("complete", "Terminé"), ("dialog-information", "Information"), ("message-new-instant", "Bulle"), ("service-login", "Douceur")];
+
+fn notif_sound_row(sh: &ShellRef, v: &gtk::Box) {
+    let names: Vec<&str> = SOUNDS.iter().map(|(_, n)| *n).collect();
+    let dd = gtk::DropDown::from_strings(&names);
+    dd.set_selected(SOUNDS.iter().position(|(k, _)| *k == sh.config.borrow().notif_sound).unwrap_or(0) as u32);
+    let test = gtk::Button::from_icon_name("media-playback-start-symbolic");
+    test.set_tooltip_text(Some("Écouter"));
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    h.append(&dd);
+    h.append(&test);
+    let play = |k: &str| util::spawn(&["pw-play".to_string(), format!("/usr/share/sounds/freedesktop/stereo/{k}.oga")]);
+    let sh2 = sh.clone();
+    dd.connect_selected_notify(move |d| {
+        let k = SOUNDS[(d.selected() as usize).min(SOUNDS.len() - 1)].0;
+        { let mut c = sh2.config.borrow_mut(); c.notif_sound = k.into(); c.save(); }
+        play(k);
+    });
+    let dd2 = dd.clone();
+    test.connect_clicked(move |_| play(SOUNDS[(dd2.selected() as usize).min(SOUNDS.len() - 1)].0));
+    v.append(&row("Son des notifications", None, &h));
+}
+
 fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     let (sc, v) = page("Barre des tâches");
     {
@@ -311,6 +341,14 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
             sh2.refresh_dock();
         });
         v.append(&row("Taille de la barre", None, &dd));
+        let pos = gtk::DropDown::from_strings(&["En bas", "En haut"]);
+        pos.set_selected(if sh.config.borrow().dock_top { 1 } else { 0 });
+        let sh3 = sh.clone();
+        pos.connect_selected_notify(move |d| {
+            { let mut c = sh3.config.borrow_mut(); c.dock_top = d.selected() == 1; c.save(); }
+            sh3.refresh_dock();
+        });
+        v.append(&row("Position de la barre", None, &pos));
         let sw = gtk::Switch::new();
         sw.set_active(sh.config.borrow().dock_autohide);
         let sh2 = sh.clone();
@@ -473,6 +511,16 @@ fn display_page(sh: &ShellRef) -> gtk::ScrolledWindow {
         sh2.apply_idle();
     });
     v.append(&row("Mettre le PC en veille après", Some("Appuie sur le bouton marche ou une touche pour le réveiller."), &slp));
+    section(&v, "Énergie");
+    let profiles = ["power-saver", "balanced", "performance"];
+    let cur = util::output(&["powerprofilesctl", "get"]).map(|o| o.trim().to_string());
+    let pd = gtk::DropDown::from_strings(&["Économie d'énergie", "Équilibré", "Performance"]);
+    match cur.as_deref().and_then(|c| profiles.iter().position(|p| *p == c)) {
+        Some(i) => pd.set_selected(i as u32),
+        None => { pd.set_selected(1); pd.set_sensitive(false); }
+    }
+    pd.connect_selected_notify(move |d| util::spawn_str(&["powerprofilesctl", "set", profiles[(d.selected() as usize).min(2)]]));
+    v.append(&row("Mode d'énergie", Some("Économie : le PC chauffe moins et consomme moins, un peu plus lent."), &pd));
     sc
 }
 
@@ -632,5 +680,295 @@ fn account_page() -> gtk::ScrolledWindow {
             .map(|s| s.success()).unwrap_or(false);
         msg.set_text(if !ok { "Ça n'a pas marché : vérifie le mot de passe actuel." } else if a.is_empty() { "C'est fait : plus de mot de passe." } else { "C'est fait : le nouveau mot de passe sera demandé au prochain démarrage." });
     });
+    sc
+}
+
+/// Lance un script en administrateur (sans mot de passe si possible, sinon fenêtre de mot de passe),
+/// sans bloquer l'écran ; `done(ok)` est appelé à la fin.
+pub fn run_root(script: String, done: impl FnOnce(bool) + 'static) {
+    util::run_async(
+        move || {
+            let nopass = std::process::Command::new("sudo").args(["-n", "true"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+            let mut cmd = if nopass { let mut c = std::process::Command::new("sudo"); c.args(["-n", "sh", "-c", &script]); c } else { let mut c = std::process::Command::new("pkexec"); c.args(["sh", "-c", &script]); c };
+            cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+        },
+        done,
+    );
+}
+
+const THEMES: &[(&str, &str, &str, Option<&str>)] = &[
+    ("Claude", "dark", "orange", None),
+    ("Océan", "light", "bleu", Some("aube")),
+    ("Forêt", "dark", "vert", Some("foret")),
+    ("Nuit violette", "dark", "violet", Some("nuit")),
+    ("Rose des sables", "light", "rose", Some("dunes")),
+];
+const FONTS: &[&str] = &["Inter", "Cantarell", "Noto Sans", "Open Sans", "Roboto", "Ubuntu", "DejaVu Sans"];
+const CURSORS: &[(&str, &str)] = &[("Adwaita", "Classique"), ("Bibata-Modern-Classic", "Moderne noir"), ("Bibata-Modern-Ice", "Moderne blanc"), ("Bibata-Modern-Amber", "Moderne orange"), ("breeze_cursors", "Breeze"), ("DMZ-White", "Blanc simple")];
+
+fn wallpaper_file(name: &str) -> Option<String> {
+    ["svg", "png", "jpg"].iter().map(|e| format!("/usr/share/claude-os/wallpapers/{name}.{e}")).find(|p| std::path::Path::new(p).exists())
+}
+
+fn custom_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Personnaliser");
+    section(&v, "Thèmes en un clic");
+    note(&v, "Change d'un coup les couleurs, l'ambiance et le fond d'écran.");
+    let flow = gtk::FlowBox::new();
+    flow.set_selection_mode(gtk::SelectionMode::None);
+    flow.set_max_children_per_line(3);
+    for (name, theme, accent, wall) in THEMES {
+        let b = gtk::Button::with_label(name);
+        b.add_css_class("theme-chip");
+        let sh2 = sh.clone();
+        b.connect_clicked(move |_| {
+            { let mut c = sh2.config.borrow_mut(); c.accent = accent.to_string(); c.save(); }
+            sh2.set_theme(theme);
+            sh2.set_wallpaper(wall.and_then(wallpaper_file));
+        });
+        flow.append(&b);
+    }
+    v.append(&flow);
+    section(&v, "Fenêtres et barre");
+    let corners = [0u32, 8, 14, 20];
+    let cd = gtk::DropDown::from_strings(&["Carrés", "Un peu arrondis", "Arrondis", "Très arrondis"]);
+    cd.set_selected(corners.iter().position(|x| *x == sh.config.borrow().corner).unwrap_or(2) as u32);
+    let sh2 = sh.clone();
+    cd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.corner = corners[(d.selected() as usize).min(3)]; c.save(); }
+        sh2.apply_theme();
+        sh2.apply_input();
+    });
+    v.append(&row("Coins", None, &cd));
+    toggle_row_apply(&v, sh, "Transparence", "La barre et le menu laissent voir un peu le fond.", |c| c.transparency, |c, b| c.transparency = b);
+    toggle_row(&v, sh, "Fond d'écran animé", "Des couleurs qui bougent tout doucement (utilise un peu plus le processeur).", |c| c.anim_wallpaper, |c, b| c.anim_wallpaper = b);
+    section(&v, "Texte et pointeur");
+    let fd = gtk::DropDown::from_strings(FONTS);
+    fd.set_selected(FONTS.iter().position(|f| *f == sh.config.borrow().font).unwrap_or(0) as u32);
+    let sh2 = sh.clone();
+    fd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.font = FONTS[(d.selected() as usize).min(FONTS.len() - 1)].into(); c.save(); }
+        sh2.apply_theme();
+    });
+    v.append(&row("Police d'écriture", None, &fd));
+    let names: Vec<&str> = CURSORS.iter().map(|(_, n)| *n).collect();
+    let pd = gtk::DropDown::from_strings(&names);
+    pd.set_selected(CURSORS.iter().position(|(k, _)| *k == sh.config.borrow().cursor_theme).unwrap_or(0) as u32);
+    let sh2 = sh.clone();
+    pd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.cursor_theme = CURSORS[(d.selected() as usize).min(CURSORS.len() - 1)].0.into(); c.save(); }
+        sh2.apply_theme();
+        sh2.apply_input();
+    });
+    v.append(&row("Style du pointeur", Some("Partout au prochain démarrage de la session."), &pd));
+    let sizes = [24u32, 32, 48, 64];
+    let zd = gtk::DropDown::from_strings(&["Normal", "Grand", "Très grand", "Énorme"]);
+    zd.set_selected(sizes.iter().position(|x| *x == sh.config.borrow().cursor_size).unwrap_or(0) as u32);
+    let sh2 = sh.clone();
+    zd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.cursor_size = sizes[(d.selected() as usize).min(3)]; c.save(); }
+        sh2.apply_theme();
+        sh2.apply_input();
+    });
+    v.append(&row("Taille du pointeur", None, &zd));
+    sc
+}
+
+fn toggle_row_apply(v: &gtk::Box, sh: &ShellRef, label: &str, sub: &str, get: fn(&crate::config::Config) -> bool, set: fn(&mut crate::config::Config, bool)) {
+    let sw = gtk::Switch::new();
+    sw.set_active(get(&sh.config.borrow()));
+    let sh = sh.clone();
+    sw.connect_active_notify(move |s| {
+        { let mut c = sh.config.borrow_mut(); set(&mut c, s.is_active()); c.save(); }
+        sh.apply_theme();
+    });
+    v.append(&row(label, Some(sub), &sw));
+}
+
+fn is_live() -> bool {
+    std::fs::read_to_string("/proc/cmdline").map(|c| c.contains("boot=casper")).unwrap_or(false)
+}
+
+fn users_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Autres comptes");
+    if is_live() {
+        note(&v, "Tu es dans l'essai (clé USB) : les comptes se créent après l'installation.");
+        return sc;
+    }
+    note(&v, "Chaque personne a ses fichiers et ses réglages. Pour changer de compte : menu Démarrer → bouton « Se déconnecter ».");
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    v.append(&list);
+    let fill = {
+        let list = list.downgrade();
+        move || {
+            let Some(list) = list.upgrade() else { return };
+            while let Some(c) = list.first_child() { list.remove(&c); }
+            let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+            for l in passwd.lines() {
+                let f: Vec<&str> = l.split(':').collect();
+                if f.len() < 7 { continue; }
+                let uid: u32 = f[2].parse().unwrap_or(0);
+                if !(1000..60000).contains(&uid) { continue; }
+                let name = if f[4].split(',').next().unwrap_or("").is_empty() { f[0].to_string() } else { format!("{} ({})", f[4].split(',').next().unwrap(), f[0]) };
+                let img = gtk::Image::from_icon_name("avatar-default-symbolic");
+                list.append(&row(&name, None, &img));
+            }
+        }
+    };
+    fill();
+    section(&v, "Ajouter un compte");
+    let name = gtk::Entry::new();
+    name.set_placeholder_text(Some("ex. Léa"));
+    let pw = gtk::PasswordEntry::new();
+    pw.set_show_peek_icon(true);
+    let admin = gtk::Switch::new();
+    v.append(&row("Prénom", None, &name));
+    v.append(&row("Mot de passe", Some("Facultatif."), &pw));
+    v.append(&row("Administrateur", Some("Peut installer des applis et changer les réglages du PC."), &admin));
+    let msg = note(&v, "");
+    let add = gtk::Button::with_label("Créer le compte");
+    add.add_css_class("suggested-action");
+    add.set_halign(gtk::Align::Start);
+    v.append(&add);
+    add.connect_clicked(move |b| {
+        let real = name.text().trim().to_string();
+        let login = claude_core::users::login_from_name(&real);
+        let Some(login) = login else { msg.set_text("Écris un prénom (lettres)."); return; };
+        let pass = pw.text().to_string();
+        if pass.contains(['\n', ':', '\'']) { msg.set_text("Le mot de passe ne peut pas contenir « : » ni « ' »."); return; }
+        let groups = if admin.is_active() { "users,audio,video,render,plugdev,sudo" } else { "users,audio,video,render,plugdev" };
+        let real_safe: String = real.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect();
+        let setpw = if pass.is_empty() { format!("passwd -d {login}") } else { format!("printf '%s:%s\\n' {login} '{pass}' | chpasswd") };
+        let script = format!("id {login} >/dev/null 2>&1 && exit 3; useradd -m -s /bin/bash -c '{real_safe}' -G {groups} {login} && {setpw}");
+        b.set_sensitive(false);
+        msg.set_text("Création…");
+        let (msg2, b2, fill2) = (msg.clone(), b.clone(), fill.clone());
+        run_root(script, move |ok| {
+            b2.set_sensitive(true);
+            msg2.set_text(&if ok { format!("Compte « {login} » créé.") } else { "Ça n'a pas marché (nom déjà pris ou mot de passe administrateur refusé).".into() });
+            fill2();
+        });
+    });
+    sc
+}
+
+const FAMILY_CONF: &str = "/etc/NetworkManager/conf.d/90-claude-famille.conf";
+
+fn security_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Sécurité et famille");
+    let fw = gtk::Switch::new();
+    let fw_on = std::fs::read_to_string("/etc/ufw/ufw.conf").map(|t| t.lines().any(|l| l.trim() == "ENABLED=yes")).unwrap_or(false);
+    fw.set_active(fw_on);
+    let msg = note(&v, "");
+    {
+        let msg = msg.clone();
+        fw.connect_state_set(move |s, on| {
+            let script = if on { "ufw default deny incoming && ufw default allow outgoing && ufw allow 1714:1764/tcp && ufw allow 1714:1764/udp && ufw --force enable".to_string() } else { "ufw disable".to_string() };
+            let (s2, msg2) = (s.clone(), msg.clone());
+            run_root(script, move |ok| {
+                if ok { s2.set_state(on); msg2.set_text(if on { "Pare-feu activé." } else { "Pare-feu désactivé." }); }
+                else { s2.set_active(!on); msg2.set_text("Ça n'a pas marché."); }
+            });
+            glib::Propagation::Stop
+        });
+    }
+    v.append(&row("Pare-feu", Some("Bloque les connexions qui viennent d'internet vers ce PC."), &fw));
+    let fam = gtk::Switch::new();
+    fam.set_active(std::path::Path::new(FAMILY_CONF).exists());
+    {
+        let msg = msg.clone();
+        fam.connect_state_set(move |s, on| {
+            let script = if on {
+                format!("mkdir -p /etc/NetworkManager/conf.d && printf '[global-dns-domain-*]\\nservers=1.1.1.3,1.0.0.3\\n' > {FAMILY_CONF} && systemctl reload NetworkManager")
+            } else {
+                format!("rm -f {FAMILY_CONF} && systemctl reload NetworkManager")
+            };
+            let (s2, msg2) = (s.clone(), msg.clone());
+            run_root(script, move |ok| {
+                if ok { s2.set_state(on); msg2.set_text(if on { "Filtre famille activé." } else { "Filtre famille désactivé." }); }
+                else { s2.set_active(!on); msg2.set_text("Ça n'a pas marché."); }
+            });
+            glib::Propagation::Stop
+        });
+    }
+    v.append(&row("Contrôle parental : filtre famille", Some("Bloque les sites pour adultes et dangereux sur tout le PC (filtre Cloudflare « Familles »)."), &fam));
+    let adv = gtk::Button::with_label("Réglages avancés du pare-feu…");
+    adv.set_halign(gtk::Align::Start);
+    adv.connect_clicked(|_| util::spawn_str(&["gufw"]));
+    v.append(&adv);
+    sc
+}
+
+fn updates_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Mises à jour");
+    note(&v, "Les mises à jour de sécurité s'installent toutes seules chaque jour.");
+    let status = gtk::Label::new(None);
+    status.set_xalign(0.0);
+    status.add_css_class("title-3");
+    v.append(&status);
+    let count = || util::output(&["sh", "-c", "apt list --upgradable 2>/dev/null | grep -c upgradable"]).and_then(|o| o.trim().parse::<u32>().ok()).unwrap_or(0);
+    let show = {
+        let status = status.downgrade();
+        move |n: u32| if let Some(s) = status.upgrade() {
+            s.set_text(&if n == 0 { "✓ Tout est à jour".to_string() } else { format!("{n} mise(s) à jour disponible(s)") });
+        }
+    };
+    show(count());
+    let spinner = gtk::Spinner::new();
+    let btn = gtk::Button::with_label("Chercher et installer maintenant");
+    btn.add_css_class("suggested-action");
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    h.append(&btn);
+    h.append(&spinner);
+    v.append(&h);
+    btn.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        spinner.start();
+        let (b2, sp2, show2) = (b.clone(), spinner.clone(), show.clone());
+        run_root("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold upgrade".into(), move |ok| {
+            b2.set_sensitive(true);
+            sp2.stop();
+            if ok { show2(count()); } else if let Some(l) = b2.parent().and_then(|p| p.prev_sibling()).and_downcast::<gtk::Label>() { l.set_text("Ça n'a pas marché (internet ? mot de passe ?)."); }
+        });
+    });
+    let apps = gtk::Button::with_label("Logithèque : installer d'autres applis…");
+    apps.set_halign(gtk::Align::Start);
+    apps.connect_clicked(|_| util::spawn_str(&["gnome-software"]));
+    v.append(&apps);
+    sc
+}
+
+fn access_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Accessibilité");
+    note(&v, "La taille du texte se règle dans « Écran et veille », la taille du pointeur dans « Personnaliser ».");
+    section(&v, "Loupe");
+    for (k, d) in [("Win + =", "Zoomer (plusieurs fois pour zoomer plus)"), ("Win + -", "Dézoomer"), ("Win + Échap", "Arrêter la loupe")] {
+        let l = gtk::Label::new(Some(k));
+        l.add_css_class("accent-text");
+        v.append(&row(d, None, &l));
+    }
+    section(&v, "Raccourcis utiles");
+    for (k, d) in [("Win", "Ouvrir le menu Démarrer"), ("Win + ← / →", "Coller la fenêtre à gauche / à droite"), ("Win + ↑", "Agrandir la fenêtre"), ("Win + D", "Afficher le bureau"), ("Win + V", "Presse-papiers"), ("Win + E", "Fichiers"), ("Win + L", "Verrouiller"), ("Impr. écran", "Capture de l'écran (Maj + Impr : une zone)"), ("Alt + Tab", "Passer d'une fenêtre à l'autre")] {
+        let l = gtk::Label::new(Some(k));
+        l.add_css_class("accent-text");
+        v.append(&row(d, None, &l));
+    }
+    sc
+}
+
+fn phone_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Téléphone");
+    note(&v, "Envoie des photos et des fichiers entre ton téléphone et ce PC, sans câble.");
+    for t in ["1. Sur ton téléphone Android, installe l'appli « KDE Connect » (Play Store).", "2. Le téléphone et le PC doivent être sur le même Wi-Fi.", "3. Ouvre KDE Connect ici et sur le téléphone, puis accepte l'appairage.", "4. Partage une photo vers « KDE Connect » : elle arrive dans Téléchargements."] {
+        let l = gtk::Label::new(Some(t));
+        l.set_wrap(true);
+        l.set_xalign(0.0);
+        v.append(&l);
+    }
+    let b = gtk::Button::with_label("Ouvrir KDE Connect");
+    b.add_css_class("suggested-action");
+    b.set_halign(gtk::Align::Start);
+    b.connect_clicked(|_| util::spawn_str(&["kdeconnect-app"]));
+    v.append(&b);
     sc
 }
