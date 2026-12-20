@@ -95,9 +95,8 @@ pub fn choose_wallpaper(sh: &ShellRef, parent: Option<&gtk::Window>) {
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dlg = gtk::FileDialog::builder().title("Choisir un fond d'écran").modal(true).filters(&filters).build();
-    if let Some(pics) = gtk::glib::user_special_dir(gtk::glib::UserDirectory::Pictures) {
-        dlg.set_initial_folder(Some(&gio::File::for_path(pics)));
-    }
+    // les fonds d'écran fournis avec Claude OS
+    dlg.set_initial_folder(Some(&gio::File::for_path("/usr/share/claude-os/wallpapers")));
     let sh = sh.clone();
     dlg.open(parent, gio::Cancellable::NONE, move |res| {
         if let Ok(f) = res {

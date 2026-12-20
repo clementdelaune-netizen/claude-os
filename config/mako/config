@@ -1,0 +1,12 @@
+font=Inter 10
+background-color=#24232aee
+text-color=#f2f0ed
+border-color=#e2875f
+border-size=1
+border-radius=14
+padding=12
+margin=12
+width=340
+anchor=top-right
+default-timeout=6000
+on-notify=exec sh -c 'grep -qs "^sounds=0" "$HOME/.config/claude-shell/config" || pw-play /usr/share/sounds/freedesktop/stereo/message.oga'

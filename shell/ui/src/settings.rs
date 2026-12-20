@@ -29,6 +29,8 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&wifi_page, Some("wifi"), "Wi-Fi");
     stack.add_titled(&sound_page(), Some("sound"), "Son");
     stack.add_titled(&dock_page(sh), Some("dock"), "Barre des tâches");
+    stack.add_titled(&desktop_page(sh), Some("desktop"), "Bureau et widgets");
+    stack.add_titled(&devices_page(), Some("devices"), "Bluetooth et imprimantes");
     stack.add_titled(&about_page(), Some("about"), "À propos");
     stack.connect_visible_child_name_notify(move |s| {
         if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
@@ -88,6 +90,23 @@ fn appearance(sh: &ShellRef, win: &gtk::Window) -> gtk::ScrolledWindow {
         dark.connect_active_notify(move |s| sh.set_theme(if s.is_active() { "dark" } else { "light" }));
     }
     v.append(&row("Thème sombre", Some("Désactive pour passer en thème clair."), &dark));
+    let accents = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    for (name, col) in crate::ACCENTS {
+        let b = gtk::Button::new();
+        b.add_css_class("accent-dot");
+        b.set_tooltip_text(Some(name));
+        let css = gtk::CssProvider::new();
+        css.load_from_string(&format!("button {{ background: {col}; }}"));
+        #[allow(deprecated)]
+        b.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        let sh2 = sh.clone();
+        b.connect_clicked(move |_| {
+            { let mut c = sh2.config.borrow_mut(); c.accent = name.to_string(); c.save(); }
+            sh2.apply_theme();
+        });
+        accents.append(&b);
+    }
+    v.append(&row("Couleur d'accent", None, &accents));
 
     // mode nuit
     let night = gtk::Switch::new();
@@ -165,6 +184,64 @@ fn appearance(sh: &ShellRef, win: &gtk::Window) -> gtk::ScrolledWindow {
             glib::ControlFlow::Continue
         });
     }
+    sc
+}
+
+fn toggle_row(v: &gtk::Box, sh: &ShellRef, label: &str, sub: &str, get: fn(&crate::config::Config) -> bool, set: fn(&mut crate::config::Config, bool)) {
+    let sw = gtk::Switch::new();
+    sw.set_active(get(&sh.config.borrow()));
+    let sh = sh.clone();
+    sw.connect_active_notify(move |s| {
+        { let mut c = sh.config.borrow_mut(); set(&mut c, s.is_active()); c.save(); }
+        sh.refresh_widgets();
+    });
+    v.append(&row(label, Some(sub), &sw));
+}
+
+fn desktop_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Bureau et widgets");
+    toggle_row(&v, sh, "Icônes sur le bureau", "Dossier perso et Corbeille (double-clic pour ouvrir).", |c| c.desktop_icons, |c, b| c.desktop_icons = b);
+    toggle_row(&v, sh, "Sons des notifications", "Un petit son quand une notification arrive.", |c| c.sounds, |c, b| c.sounds = b);
+    toggle_row(&v, sh, "Son au démarrage", "Un petit son à l'ouverture de la session.", |c| c.startup_sound, |c, b| c.startup_sound = b);
+    let t = gtk::Label::new(Some("Widgets"));
+    t.add_css_class("section-title");
+    t.set_xalign(0.0);
+    v.append(&t);
+    for (id, name, desc) in crate::widgets::ALL {
+        let sw = gtk::Switch::new();
+        sw.set_active(sh.config.borrow().widgets.iter().any(|w| w == id));
+        let sh2 = sh.clone();
+        sw.connect_active_notify(move |s| {
+            {
+                let mut c = sh2.config.borrow_mut();
+                c.widgets.retain(|w| w != id);
+                if s.is_active() { c.widgets.push(id.to_string()); }
+                c.save();
+            }
+            sh2.refresh_widgets();
+        });
+        v.append(&row(name, Some(desc), &sw));
+    }
+    let city = gtk::Entry::new();
+    city.set_placeholder_text(Some("ex. Lyon"));
+    city.set_text(&sh.config.borrow().city);
+    let sh2 = sh.clone();
+    city.connect_activate(move |e| {
+        { let mut c = sh2.config.borrow_mut(); c.city = e.text().trim().to_string(); c.save(); }
+        sh2.refresh_widgets();
+    });
+    v.append(&row("Ville pour la météo", Some("Tape ta ville puis Entrée."), &city));
+    sc
+}
+
+fn devices_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Bluetooth et imprimantes");
+    let bt = gtk::Button::with_label("Ouvrir");
+    bt.connect_clicked(|_| util::spawn_str(&["blueman-manager"]));
+    v.append(&row("Appareils Bluetooth", Some("Souris, casque, clavier sans fil (si ton PC a le Bluetooth)."), &bt));
+    let pr = gtk::Button::with_label("Ouvrir");
+    pr.connect_clicked(|_| util::spawn_str(&["system-config-printer"]));
+    v.append(&row("Imprimantes", Some("Ajouter ou régler une imprimante."), &pr));
     sc
 }
 

@@ -98,3 +98,12 @@ button.file-row { padding: 6px 10px; border-radius: 10px; }
 @define-color accent_bg_color @cs_accent;
 @define-color accent_color @cs_accent;
 @define-color accent_fg_color #ffffff;
+.widget-card { background: @cs_bg; color: @cs_fg; border: 1px solid @cs_border; border-radius: 18px; padding: 14px 16px; box-shadow: 0 6px 24px rgba(0,0,0,0.3); }
+.widget-title { font-weight: 700; font-size: 13px; color: @cs_dim; }
+.notes-text, .notes-text text { background: transparent; color: @cs_fg; }
+.big-time { font-size: 84px; font-weight: 300; color: white; text-shadow: 0 2px 12px rgba(0,0,0,0.45); }
+.big-date { font-size: 20px; color: rgba(255,255,255,0.9); text-shadow: 0 2px 8px rgba(0,0,0,0.45); }
+.weather-temp { font-size: 30px; font-weight: 300; }
+button.desk-icon { background: none; border: none; box-shadow: none; color: white; text-shadow: 0 1px 4px rgba(0,0,0,0.7); padding: 6px; border-radius: 10px; min-width: 84px; }
+button.desk-icon:hover { background: rgba(255,255,255,0.12); }
+button.accent-dot { min-width: 26px; min-height: 26px; border-radius: 13px; padding: 0; border: 2px solid @cs_border; }

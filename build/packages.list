@@ -43,6 +43,22 @@ celluloid
 mpv
 wlsunset
 xdg-utils
+# Bureautique, Bluetooth, impression, mises à jour, sons, démarrage animé, capture de zone
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+libreoffice-gtk3
+libreoffice-l10n-fr
+bluez
+blueman
+cups
+system-config-printer
+unattended-upgrades
+sound-theme-freedesktop
+plymouth
+plymouth-themes
+slurp
+pipewire-bin
 xdg-user-dirs
 thermald
 # Réseau
@@ -86,3 +102,6 @@ libwayland-egl1
 fontconfig
 # Installateur (retiré du système installé)
 calamares
+squashfs-tools
+rsync
+dosfstools

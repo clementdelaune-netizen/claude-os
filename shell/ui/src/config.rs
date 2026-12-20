@@ -11,6 +11,11 @@ pub struct Config {
     pub night_end: (u8, u8),
     pub widgets: Vec<String>,
     pub city: String,
+    pub accent: String,
+    pub desktop_icons: bool,
+    pub dock_autohide: bool,
+    pub sounds: bool,
+    pub startup_sound: bool,
 }
 
 fn path() -> PathBuf {
@@ -22,7 +27,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new() };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: true, sounds: true, startup_sound: true };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -35,6 +40,11 @@ impl Config {
                         "night_end" => if let Some(t) = claude_core::night::parse_time(v) { c.night_end = t },
                         "widgets" => c.widgets = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
                         "city" => c.city = v.trim().to_string(),
+                        "accent" => c.accent = v.trim().to_string(),
+                        "desktop_icons" => c.desktop_icons = v.trim() == "1",
+                        "dock_autohide" => c.dock_autohide = v.trim() == "1",
+                        "sounds" => c.sounds = v.trim() == "1",
+                        "startup_sound" => c.startup_sound = v.trim() == "1",
                         _ => {}
                     }
                 }
@@ -50,14 +60,19 @@ impl Config {
         }
         use claude_core::night::format_time;
         let mut s = format!(
-            "theme={}\npinned={}\nnight={}\nnight_start={}\nnight_end={}\nwidgets={}\ncity={}\n",
+            "theme={}\npinned={}\nnight={}\nnight_start={}\nnight_end={}\nwidgets={}\ncity={}\naccent={}\ndesktop_icons={}\ndock_autohide={}\nsounds={}\nstartup_sound={}\n",
             self.theme,
             claude_core::pins::serialize(&self.pinned),
             if self.night { 1 } else { 0 },
             format_time(self.night_start.0, self.night_start.1),
             format_time(self.night_end.0, self.night_end.1),
             self.widgets.join(","),
-            self.city.replace('\n', " ")
+            self.city.replace('\n', " "),
+            self.accent,
+            self.desktop_icons as u8,
+            self.dock_autohide as u8,
+            self.sounds as u8,
+            self.startup_sound as u8
         );
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));

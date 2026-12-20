@@ -4,5 +4,4 @@
 @define-color cs_dim rgba(242, 240, 237, 0.6);
 @define-color cs_hover rgba(255, 255, 255, 0.10);
 @define-color cs_border rgba(255, 255, 255, 0.09);
-@define-color cs_accent #e2875f;
 @define-color cs_field rgba(255, 255, 255, 0.07);

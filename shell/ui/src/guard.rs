@@ -43,7 +43,7 @@ pub fn run() -> glib::ExitCode {
         {
             let w = win.clone();
             go.connect_clicked(move |_| {
-                crate::util::spawn_str(&["pkexec", "calamares"]);
+                crate::util::spawn_str(&["sudo", "-E", "calamares"]);
                 w.close();
             });
         }

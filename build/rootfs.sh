@@ -59,6 +59,20 @@ install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/et
 install -Dm644 "$HERE/packaging/chrome-setup/50-claude-chrome.rules" "$R/etc/polkit-1/rules.d/50-claude-chrome.rules"
 install -Dm644 "$HERE/assets/logo.svg" "$R/usr/share/claude-os/logo.svg"
 install -Dm644 "$HERE/assets/wallpaper.png" "$R/usr/share/claude-os/wallpaper.png"
+install -Dm644 "$HERE/assets/startup.wav" "$R/usr/share/claude-os/startup.wav"
+mkdir -p "$R/usr/share/claude-os/wallpapers"; cp "$HERE"/assets/wallpapers/*.svg "$R/usr/share/claude-os/wallpapers/"
+cp "$HERE/assets/wallpaper.png" "$R/usr/share/claude-os/wallpapers/claude-os.png"
+install -Dm644 "$HERE/config/mako/config" "$R/etc/xdg/mako/config"
+install -Dm644 "$HERE/config/system/claude-settings.desktop" "$R/usr/local/share/applications/claude-settings.desktop"
+# écran de démarrage animé : thème « spinner » avec le logo Claude OS
+if [ -d "$R/usr/share/plymouth/themes/spinner" ]; then
+  rm -rf "$R/usr/share/plymouth/themes/claude-os"; cp -r "$R/usr/share/plymouth/themes/spinner" "$R/usr/share/plymouth/themes/claude-os"
+  install -m644 "$HERE/assets/splash.png" "$R/usr/share/plymouth/themes/claude-os/watermark.png"
+  sed -i "s/^Name=.*/Name=Claude OS/; s#themes/spinner#themes/claude-os#g; s/^WatermarkVerticalAlignment=.*/WatermarkVerticalAlignment=.45/" "$R/usr/share/plymouth/themes/claude-os/spinner.plymouth"
+  mv "$R/usr/share/plymouth/themes/claude-os/spinner.plymouth" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth"
+  grep -q "^WatermarkVerticalAlignment" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth" || sed -i "/^\[two-step\]/a WatermarkVerticalAlignment=.45" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth"
+  "$CH" "$R" bash -c 'plymouth-set-default-theme claude-os || update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth /usr/share/plymouth/themes/claude-os/claude-os.plymouth 200'
+fi
 mkdir -p "$R/etc/xdg/labwc" "$R/usr/share/themes"
 cp "$HERE"/config/labwc/* "$R/etc/xdg/labwc/"
 cp -r "$HERE/config/labwc-theme/Claude" "$R/usr/share/themes/"
@@ -69,7 +83,7 @@ install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-3.0/settings.i
 A="$R/usr/local/share/applications"; mkdir -p "$A"
 install -m644 "$HERE/config/system/rustyfiles.desktop" "$HERE/config/system/foot.desktop" "$HERE/config/system/install-claude-os.desktop" "$A/"
 # applis techniques masquées du menu
-for id in footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland; do
+for id in blueman-adapters blueman-manager-applet cups system-config-printer-applet libreoffice-xsltfilter libreoffice-startcenter footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$id" > "$A/$id.desktop"
 done
 # Installateur
@@ -88,12 +102,15 @@ id _greetd >/dev/null 2>&1 || id greeter >/dev/null 2>&1 || useradd -r -M -s /us
 sed -i "s/^user = \"_greetd\"/user = \"$(id -un _greetd 2>/dev/null || echo greeter)\"/" /etc/greetd/config.toml
 systemctl enable greetd.service NetworkManager.service claude-chrome-setup.service systemd-timesyncd.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target
-systemctl mask apt-daily.timer apt-daily-upgrade.timer motd-news.timer >/dev/null 2>&1 || true
+systemctl mask motd-news.timer >/dev/null 2>&1 || true
+printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
 # réseau : NetworkManager gère tout
 mkdir -p /etc/NetworkManager/conf.d; printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-claude.conf
 update-initramfs -u -k all
 apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 '
 rm -f "$R/usr/sbin/policy-rc.d"
+# pas le DNS de la machine de construction : NetworkManager gère ce fichier
+rm -f "$R/etc/resolv.conf"; ln -s ../run/NetworkManager/resolv.conf "$R/etc/resolv.conf"
 : > "$R/etc/machine-id"; rm -f "$R/var/lib/dbus/machine-id"
 echo "rootfs prêt : $R"

@@ -30,6 +30,8 @@ pub struct Shell {
 
 pub type ShellRef = Rc<Shell>;
 
+pub const ACCENTS: &[(&str, &str)] = &[("orange", "#e2875f"), ("bleu", "#4a90d9"), ("vert", "#3fa66b"), ("violet", "#9b6bd6"), ("rose", "#d9607f")];
+
 const BASE_CSS: &str = include_str!("../style/base.css");
 const DARK_CSS: &str = include_str!("../style/dark.css");
 const LIGHT_CSS: &str = include_str!("../style/light.css");
@@ -38,7 +40,8 @@ impl Shell {
     pub fn apply_theme(&self) {
         let theme = self.config.borrow().theme.clone();
         let colors = if theme == "light" { LIGHT_CSS } else { DARK_CSS };
-        self.css.load_from_string(&format!("{colors}\n{BASE_CSS}"));
+        let accent = ACCENTS.iter().find(|(n, _)| *n == self.config.borrow().accent).map(|(_, c)| *c).unwrap_or("#e2875f");
+        self.css.load_from_string(&format!("{colors}\n@define-color cs_accent {accent};\n{BASE_CSS}"));
         if let Some(s) = gtk::Settings::default() {
             s.set_gtk_application_prefer_dark_theme(theme != "light");
             s.set_gtk_icon_theme_name(Some(if theme == "light" { "Papirus" } else { "Papirus-Dark" }));
@@ -152,6 +155,9 @@ fn main() -> glib::ExitCode {
             }
             sh.apply_theme();
             sh.apply_night();
+            if sh.config.borrow().startup_sound && !std::env::var("CLAUDE_SHELL_NO_SOUND").is_ok() {
+                util::spawn_str(&["pw-play", "/usr/share/claude-os/startup.wav"]);
+            }
             wallpaper::build(&sh);
             *sh.menu.borrow_mut() = Some(startmenu::StartMenu::new(&sh));
             dock::build(&sh);

@@ -1,6 +1,8 @@
 # Lancé par labwc à l'ouverture de la session Claude OS
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1
 claude-shell >/dev/null 2>&1 &
+# mot de passe choisi à l'installation : l'écran de verrouillage sert d'écran de connexion
+[ -f /etc/claude-os/lock-at-login ] && claude-lock
 mako >/dev/null 2>&1 &
 claude-chrome-setup >/dev/null 2>&1 &
 [ -x /usr/bin/claude-live-welcome ] && claude-live-welcome >/dev/null 2>&1 &

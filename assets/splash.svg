@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200" viewBox="0 0 360 200">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2a07b"/><stop offset="1" stop-color="#c95f3c"/></linearGradient></defs>
+  <rect x="140" y="10" width="80" height="80" rx="22" fill="url(#g)"/>
+  <path d="M184 40a18.5 18.5 0 1 0 0 27" fill="none" stroke="#fff" stroke-width="8.5" stroke-linecap="round" transform="translate(3,-3.5)"/>
+  <circle cx="192" cy="50" r="5" fill="#fff"/>
+  <text x="180" y="150" font-family="Inter" font-size="34" font-weight="600" fill="#f2f0ed" text-anchor="middle">Claude OS</text>
+</svg>
