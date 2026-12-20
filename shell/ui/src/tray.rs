@@ -5,6 +5,8 @@ use gtk::prelude::*;
 
 use crate::{util, ShellRef};
 
+pub fn read_volume_now() -> Option<(u8, bool)> { read_volume() }
+
 pub fn build(_sh: &ShellRef) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     b.add_css_class("tray");
@@ -54,9 +56,10 @@ fn wifi_scan() -> Option<Vec<wifi::Network>> {
     util::output(&["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]).map(|o| wifi::parse_nmcli(&o))
 }
 
-fn wifi_button() -> gtk::MenuButton {
-    let (mb, img) = tray_button("network-wireless-offline-symbolic", "Wi-Fi");
-    let (pop, v) = panel("Wi-Fi");
+/// Liste des réseaux Wi-Fi (utilisée par la barre et par les Paramètres).
+/// Renvoie le widget et sa fonction d'actualisation.
+pub fn wifi_list(pop: Option<gtk::Popover>, icon: Option<gtk::Image>) -> (gtk::Box, std::rc::Rc<dyn Fn()>) {
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let list = gtk::ListBox::new();
     list.add_css_class("net-list");
     list.set_selection_mode(gtk::SelectionMode::None);
@@ -71,26 +74,25 @@ fn wifi_button() -> gtk::MenuButton {
     more.add_css_class("flat");
     more.connect_clicked(|_| util::spawn_str(&["nm-connection-editor"]));
     v.append(&more);
-    mb.set_popover(Some(&pop));
 
-    let refresh = {
-        let (list, status, img, pop) = (list.clone(), status.clone(), img.clone(), pop.clone());
+    let refresh: std::rc::Rc<dyn Fn()> = {
+        let (list, status) = (list.clone(), status.clone());
         std::rc::Rc::new(move || {
-            let (list, status, img, pop) = (list.clone(), status.clone(), img.clone(), pop.clone());
+            let (list, status, img, pop) = (list.clone(), status.clone(), icon.clone(), pop.clone());
             util::run_async(wifi_scan, move |res| {
                 while let Some(c) = list.first_child() { list.remove(&c); }
                 match res {
                     None => {
-                        img.set_icon_name(Some("network-wireless-offline-symbolic"));
+                        if let Some(img) = &img { img.set_icon_name(Some("network-wireless-offline-symbolic")); }
                         status.set_text("Wi-Fi indisponible (aucune carte détectée ou service arrêté).");
                     }
                     Some(nets) if nets.is_empty() => {
-                        img.set_icon_name(Some("network-wireless-offline-symbolic"));
+                        if let Some(img) = &img { img.set_icon_name(Some("network-wireless-offline-symbolic")); }
                         status.set_text("Aucun réseau trouvé.");
                     }
                     Some(nets) => {
                         status.set_text("");
-                        img.set_icon_name(Some(nets.iter().find(|n| n.active).map(|n| signal_icon(n.signal)).unwrap_or("network-wireless-offline-symbolic")));
+                        if let Some(img) = &img { img.set_icon_name(Some(nets.iter().find(|n| n.active).map(|n| signal_icon(n.signal)).unwrap_or("network-wireless-offline-symbolic"))); }
                         for n in nets {
                             list.append(&net_row(&n, &status, &pop));
                         }
@@ -99,6 +101,15 @@ fn wifi_button() -> gtk::MenuButton {
             });
         })
     };
+    (v, refresh)
+}
+
+fn wifi_button() -> gtk::MenuButton {
+    let (mb, img) = tray_button("network-wireless-offline-symbolic", "Wi-Fi");
+    let (pop, v) = panel("Wi-Fi");
+    let (content, refresh) = wifi_list(Some(pop.clone()), Some(img.clone()));
+    v.append(&content);
+    mb.set_popover(Some(&pop));
     refresh();
     {
         let refresh = refresh.clone();
@@ -117,7 +128,7 @@ fn wifi_button() -> gtk::MenuButton {
     mb
 }
 
-fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &gtk::Popover) -> gtk::Box {
+fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>) -> gtk::Box {
     let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("net-row");
@@ -162,7 +173,7 @@ fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &gtk::Popover) -> gtk::B
                     std::process::Command::new(args[0]).args(&args[1..]).output().map(|o| o.status.success()).unwrap_or(false)
                 },
                 move |ok| {
-                    if ok { status.set_text("Connecté."); pop.popdown(); } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
+                    if ok { status.set_text("Connecté."); if let Some(p) = &pop { p.popdown(); } } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
                 },
             );
         })

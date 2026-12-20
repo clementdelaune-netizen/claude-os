@@ -10,9 +10,6 @@ use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use crate::toplevels::{self, Cmd, Window};
 use crate::{tray, util, ShellRef};
 
-/// Les applis épinglées, par identifiant de fichier .desktop.
-pub const PINNED: &[&str] = &["rustyfiles", "google-chrome", "foot"];
-
 pub fn find_app(apps: &[App], id: &str) -> Option<App> {
     apps.iter().find(|a| a.id == id).cloned()
 }
@@ -39,9 +36,47 @@ fn icon_image(name: Option<&str>, size: i32) -> gtk::Image {
 }
 
 fn matches(w: &Window, app_id: &str) -> bool {
-    let a = w.app_id.to_lowercase();
-    let id = app_id.to_lowercase();
-    !a.is_empty() && (a == id || a.starts_with(&id) || id.starts_with(&a))
+    claude_core::pins::window_matches(&w.app_id, app_id)
+}
+
+/// Petit menu contextuel (clic droit) sous forme de liste de boutons.
+pub fn context_menu(anchor: &impl IsA<gtk::Widget>, items: Vec<(&str, Box<dyn Fn()>)>) {
+    let pop = gtk::Popover::new();
+    pop.add_css_class("panel");
+    pop.set_has_arrow(false);
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    v.set_margin_top(4);
+    v.set_margin_bottom(4);
+    v.set_margin_start(4);
+    v.set_margin_end(4);
+    for (label, action) in items {
+        let b = gtk::Button::with_label(label);
+        b.add_css_class("flat");
+        b.add_css_class("ctx-item");
+        if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+            l.set_xalign(0.0);
+        }
+        let pop2 = pop.clone();
+        b.connect_clicked(move |_| {
+            pop2.popdown();
+            action();
+        });
+        v.append(&b);
+    }
+    pop.set_child(Some(&v));
+    pop.set_parent(anchor);
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
+fn on_right_click(w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
+    let g = gtk::GestureClick::new();
+    g.set_button(gtk::gdk::BUTTON_SECONDARY);
+    g.connect_pressed(move |_, _, _, _| f());
+    w.add_controller(g);
 }
 
 pub fn build(sh: &ShellRef) {
@@ -69,6 +104,21 @@ pub fn build(sh: &ShellRef) {
         start.connect_clicked(move |_| sh.toggle_menu());
     }
     bar.append(&start);
+    // barre de recherche : ouvre le menu Démarrer, curseur dans la recherche
+    let search = gtk::Button::new();
+    search.add_css_class("dock-search");
+    let sbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let sicon = gtk::Image::from_icon_name("system-search-symbolic");
+    sbox.append(&sicon);
+    let slabel = gtk::Label::new(Some("Rechercher"));
+    sbox.append(&slabel);
+    search.set_child(Some(&sbox));
+    search.set_tooltip_text(Some("Rechercher une appli ou un fichier"));
+    {
+        let sh = sh.clone();
+        search.connect_clicked(move |_| sh.toggle_menu());
+    }
+    bar.append(&search);
     bar.append(&sep());
 
     let pinned_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -88,14 +138,21 @@ pub fn build(sh: &ShellRef) {
     let windows: Rc<RefCell<Vec<Window>>> = Rc::new(RefCell::new(Vec::new()));
     let cmd_tx = Rc::new(cmd_tx);
 
-    let rebuild = {
+    let rebuild: Rc<dyn Fn()> = {
         let (pinned_box, running_box, windows, cmd_tx) = (pinned_box.clone(), running_box.clone(), windows.clone(), cmd_tx.clone());
+        let shw = Rc::downgrade(sh);
         Rc::new(move || {
+            let Some(sh) = shw.upgrade() else { return };
+            let pinned = sh.config.borrow().pinned.clone();
             let apps = all_apps();
             let wins = windows.borrow().clone();
+            if std::env::var_os("CLAUDE_SHELL_DEBUG").is_some() {
+                for w in &wins { eprintln!("fenetre app_id={:?} titre={:?}", w.app_id, w.title); }
+            }
             clear(&pinned_box);
             clear(&running_box);
-            for id in PINNED {
+            for id in &pinned {
+                let id = id.as_str();
                 let app = find_app(&apps, id);
                 let open: Vec<Window> = wins.iter().filter(|w| matches(w, id)).cloned().collect();
                 let b = gtk::Button::new();
@@ -113,8 +170,25 @@ pub fn build(sh: &ShellRef) {
                 b.set_child(Some(&col));
                 match &app {
                     Some(a) => b.set_tooltip_text(Some(&a.name)),
-                    None if *id == "google-chrome" => b.set_tooltip_text(Some("Installer Google Chrome")),
+                    None if id == "google-chrome" => b.set_tooltip_text(Some("Installer Google Chrome")),
                     None => b.set_tooltip_text(Some(id)),
+                }
+                {
+                    let (sh2, id2, b2, first) = (sh.clone(), id.to_string(), b.clone(), open.first().map(|w| w.id));
+                    let (app2, cmd2) = (app.clone(), cmd_tx.clone());
+                    on_right_click(&b, move || {
+                        let mut items: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
+                        if let Some(a) = app2.clone() {
+                            items.push(("Nouvelle fenêtre", Box::new(move || util::spawn(&exec_cmdline(&a.exec)))));
+                        }
+                        if let Some(wid) = first {
+                            let c = cmd2.clone();
+                            items.push(("Fermer la fenêtre", Box::new(move || { let _ = c.send(Cmd::Close(wid)); })));
+                        }
+                        let (sh3, id3) = (sh2.clone(), id2.clone());
+                        items.push(("Retirer de la barre", Box::new(move || sh3.toggle_pin(&id3))));
+                        context_menu(&b2, items);
+                    });
                 }
                 let cmd_tx = cmd_tx.clone();
                 let id = id.to_string();
@@ -129,7 +203,7 @@ pub fn build(sh: &ShellRef) {
                 });
                 pinned_box.append(&b);
             }
-            for w in wins.iter().filter(|w| !PINNED.iter().any(|p| matches(w, p))) {
+            for w in wins.iter().filter(|w| !pinned.iter().any(|p| matches(w, p))) {
                 let app = apps.iter().find(|a| a.id.eq_ignore_ascii_case(&w.app_id) || a.icon.as_deref() == Some(w.app_id.as_str()));
                 let b = gtk::Button::new();
                 b.add_css_class("dock-item");
@@ -155,17 +229,36 @@ pub fn build(sh: &ShellRef) {
                 let cmd_tx2 = cmd_tx.clone();
                 mid.connect_pressed(move |_, _, _, _| { let _ = cmd_tx2.send(Cmd::Close(id)); });
                 b.add_controller(mid);
+                {
+                    let (sh2, b2, cmd2) = (sh.clone(), b.clone(), cmd_tx.clone());
+                    let pin_id = app.map(|a| a.id.clone());
+                    on_right_click(&b, move || {
+                        let mut items: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
+                        if let Some(pid) = pin_id.clone() {
+                            let sh3 = sh2.clone();
+                            items.push(("Épingler à la barre", Box::new(move || sh3.toggle_pin(&pid))));
+                        }
+                        let c = cmd2.clone();
+                        items.push(("Fermer la fenêtre", Box::new(move || { let _ = c.send(Cmd::Close(id)); })));
+                        context_menu(&b2, items);
+                    });
+                }
                 running_box.append(&b);
             }
             running_box.set_visible(running_box.first_child().is_some());
         })
     };
     rebuild();
+    *sh.dock_rebuild.borrow_mut() = Some(rebuild.clone());
 
     {
         let (windows, rebuild) = (windows.clone(), rebuild.clone());
         let mut ticks = 0u32;
-        let pinned_sig = |apps: &[App]| PINNED.iter().map(|p| find_app(apps, p).is_some()).collect::<Vec<_>>();
+        let shw = Rc::downgrade(sh);
+        let pinned_sig = move |apps: &[App]| {
+            let pinned = shw.upgrade().map(|s| s.config.borrow().pinned.clone()).unwrap_or_default();
+            pinned.iter().map(|p| find_app(apps, p).is_some()).collect::<Vec<_>>()
+        };
         let mut last_sig = pinned_sig(&all_apps());
         glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             let mut latest = None;

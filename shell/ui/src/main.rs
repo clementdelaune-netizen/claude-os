@@ -2,6 +2,7 @@
 mod config;
 mod dock;
 mod guard;
+mod settings;
 mod startmenu;
 mod toplevels;
 mod tray;
@@ -19,6 +20,9 @@ pub struct Shell {
     pub config: RefCell<config::Config>,
     pub menu: RefCell<Option<startmenu::StartMenu>>,
     pub css: gtk::CssProvider,
+    pub wallpaper_pic: RefCell<Option<gtk::Picture>>,
+    pub dock_rebuild: RefCell<Option<Rc<dyn Fn()>>>,
+    pub settings: RefCell<Option<gtk::Window>>,
 }
 
 pub type ShellRef = Rc<Shell>;
@@ -36,6 +40,47 @@ impl Shell {
             s.set_gtk_application_prefer_dark_theme(theme != "light");
             s.set_gtk_icon_theme_name(Some(if theme == "light" { "Papirus" } else { "Papirus-Dark" }));
         }
+    }
+
+    /// Épingle ou désépingle une appli dans la barre du bas.
+    pub fn toggle_pin(&self, id: &str) {
+        {
+            let mut c = self.config.borrow_mut();
+            claude_core::pins::toggle(&mut c.pinned, id);
+            c.save();
+        }
+        self.refresh_dock();
+    }
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.config.borrow().pinned.iter().any(|p| p == id)
+    }
+
+    pub fn refresh_dock(&self) {
+        let f = self.dock_rebuild.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    pub fn set_wallpaper(&self, path: Option<String>) {
+        {
+            let mut c = self.config.borrow_mut();
+            c.wallpaper = path.clone();
+            c.save();
+        }
+        if let Some(p) = self.wallpaper_pic.borrow().as_ref() {
+            wallpaper::set_picture(p, path.as_deref());
+        }
+    }
+
+    pub fn set_theme(&self, theme: &str) {
+        {
+            let mut c = self.config.borrow_mut();
+            c.theme = theme.into();
+            c.save();
+        }
+        self.apply_theme();
     }
 
     pub fn toggle_menu(&self) {
@@ -68,6 +113,9 @@ fn main() -> glib::ExitCode {
                 config: RefCell::new(config::Config::load()),
                 menu: RefCell::new(None),
                 css: gtk::CssProvider::new(),
+                wallpaper_pic: RefCell::new(None),
+                dock_rebuild: RefCell::new(None),
+                settings: RefCell::new(None),
             });
             if let Some(display) = gdk::Display::default() {
                 gtk::style_context_add_provider_for_display(&display, &sh.css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -79,6 +127,11 @@ fn main() -> glib::ExitCode {
             *s2.borrow_mut() = Some(sh);
             // garde l'application en vie même sans fenêtre « normale »
             std::mem::forget(app.hold());
+        }
+        if args.iter().any(|a| a == "--settings") {
+            if let Some(sh) = s2.borrow().as_ref() {
+                settings::show(sh);
+            }
         }
         if args.iter().any(|a| a == "--toggle-menu") {
             if let Some(sh) = s2.borrow().as_ref() {

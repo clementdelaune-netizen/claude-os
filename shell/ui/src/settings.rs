@@ -1,0 +1,239 @@
+//! Appli Paramètres : apparence, Wi-Fi, son, barre des tâches, à propos.
+use gtk::glib;
+use gtk::prelude::*;
+
+use crate::{dock, tray, util, ShellRef};
+
+pub fn show(sh: &ShellRef) {
+    if let Some(w) = sh.settings.borrow().as_ref() {
+        w.present();
+        return;
+    }
+    let win = gtk::Window::builder().title("Paramètres").default_width(760).default_height(540).build();
+    win.set_application(Some(&sh.app));
+    win.add_css_class("settings");
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_hexpand(true);
+    let side = gtk::StackSidebar::new();
+    side.set_stack(&stack);
+    side.set_size_request(190, -1);
+    let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    root.append(&side);
+    root.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    root.append(&stack);
+    win.set_child(Some(&root));
+
+    stack.add_titled(&appearance(sh, &win), Some("appearance"), "Apparence");
+    let (wifi_page, wifi_refresh) = wifi_page();
+    stack.add_titled(&wifi_page, Some("wifi"), "Wi-Fi");
+    stack.add_titled(&sound_page(), Some("sound"), "Son");
+    stack.add_titled(&dock_page(sh), Some("dock"), "Barre des tâches");
+    stack.add_titled(&about_page(), Some("about"), "À propos");
+    stack.connect_visible_child_name_notify(move |s| {
+        if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(); }
+    });
+
+    let shw = std::rc::Rc::downgrade(sh);
+    win.connect_close_request(move |_| {
+        if let Some(sh) = shw.upgrade() { *sh.settings.borrow_mut() = None; }
+        glib::Propagation::Proceed
+    });
+    *sh.settings.borrow_mut() = Some(win.clone());
+    win.present();
+}
+
+fn page(title: &str) -> (gtk::ScrolledWindow, gtk::Box) {
+    let v = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    v.set_margin_top(24);
+    v.set_margin_bottom(24);
+    v.set_margin_start(28);
+    v.set_margin_end(28);
+    let t = gtk::Label::new(Some(title));
+    t.add_css_class("title-1");
+    t.add_css_class("settings-title");
+    t.set_halign(gtk::Align::Start);
+    v.append(&t);
+    let sc = gtk::ScrolledWindow::builder().child(&v).hscrollbar_policy(gtk::PolicyType::Never).build();
+    (sc, v)
+}
+
+fn row(label: &str, sub: Option<&str>, widget: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    r.add_css_class("settings-row");
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    col.set_hexpand(true);
+    let l = gtk::Label::new(Some(label));
+    l.set_xalign(0.0);
+    col.append(&l);
+    if let Some(s) = sub {
+        let d = gtk::Label::new(Some(s));
+        d.set_xalign(0.0);
+        d.add_css_class("dim");
+        d.set_wrap(true);
+        col.append(&d);
+    }
+    r.append(&col);
+    widget.set_valign(gtk::Align::Center);
+    r.append(widget);
+    r
+}
+
+fn appearance(sh: &ShellRef, win: &gtk::Window) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Apparence");
+    let dark = gtk::Switch::new();
+    dark.set_active(sh.config.borrow().theme != "light");
+    {
+        let sh = sh.clone();
+        dark.connect_active_notify(move |s| sh.set_theme(if s.is_active() { "dark" } else { "light" }));
+    }
+    v.append(&row("Thème sombre", Some("Désactive pour passer en thème clair."), &dark));
+
+    let preview = gtk::Picture::new();
+    preview.set_content_fit(gtk::ContentFit::Cover);
+    preview.set_size_request(320, 180);
+    preview.add_css_class("wall-preview");
+    crate::wallpaper::set_picture(&preview, sh.config.borrow().wallpaper.as_deref());
+    v.append(&preview);
+    let btns = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let choose = gtk::Button::with_label("Choisir une image…");
+    choose.add_css_class("suggested-action");
+    let reset = gtk::Button::with_label("Fond par défaut");
+    btns.append(&choose);
+    btns.append(&reset);
+    v.append(&btns);
+    {
+        let (sh, w) = (sh.clone(), win.clone());
+        choose.connect_clicked(move |_| crate::wallpaper::choose_wallpaper(&sh, Some(&w)));
+    }
+    {
+        let (sh, p) = (sh.clone(), preview.clone());
+        reset.connect_clicked(move |_| { sh.set_wallpaper(None); crate::wallpaper::set_picture(&p, None); });
+    }
+    // l'aperçu suit le fond d'écran choisi
+    {
+        let (sh, p) = (std::rc::Rc::downgrade(sh), preview.clone());
+        let mut last = None::<String>;
+        glib::timeout_add_local(std::time::Duration::from_millis(700), move || {
+            let Some(sh) = sh.upgrade() else { return glib::ControlFlow::Break };
+            let cur = sh.config.borrow().wallpaper.clone();
+            if cur != last { crate::wallpaper::set_picture(&p, cur.as_deref()); last = cur; }
+            if p.root().is_none() { return glib::ControlFlow::Break; }
+            glib::ControlFlow::Continue
+        });
+    }
+    sc
+}
+
+fn wifi_page() -> (gtk::ScrolledWindow, std::rc::Rc<dyn Fn()>) {
+    let (sc, v) = page("Wi-Fi");
+    let (content, refresh) = tray::wifi_list(None, None);
+    v.append(&content);
+    refresh();
+    (sc, refresh)
+}
+
+fn sound_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Son");
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    scale.set_size_request(260, -1);
+    let mute = gtk::Switch::new();
+    match tray::read_volume_now() {
+        Some((p, m)) => { scale.set_value(p as f64); mute.set_active(m); }
+        None => {
+            scale.set_sensitive(false);
+            mute.set_sensitive(false);
+            let l = gtk::Label::new(Some("Aucune sortie audio détectée."));
+            l.add_css_class("dim");
+            l.set_xalign(0.0);
+            v.append(&l);
+        }
+    }
+    scale.connect_value_changed(|s| util::spawn_str(&["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{}%", s.value().round() as u8)]));
+    mute.connect_active_notify(|m| util::spawn_str(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", if m.is_active() { "1" } else { "0" }]));
+    v.append(&row("Volume", None, &scale));
+    v.append(&row("Couper le son", None, &mute));
+    sc
+}
+
+fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Barre des tâches");
+    let hint = gtk::Label::new(Some("Applis épinglées dans la barre du bas. Astuce : clic droit sur une appli du menu Démarrer → « Épingler à la barre »."));
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim");
+    v.append(&hint);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    v.append(&list);
+    let add_title = gtk::Label::new(Some("Ajouter une appli"));
+    add_title.set_xalign(0.0);
+    add_title.add_css_class("section-title");
+    v.append(&add_title);
+    let addable = gtk::FlowBox::new();
+    addable.set_selection_mode(gtk::SelectionMode::None);
+    addable.set_max_children_per_line(4);
+    v.append(&addable);
+
+    let fill: std::rc::Rc<std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>>> = Default::default();
+    let f: std::rc::Rc<dyn Fn()> = {
+        let (shw, list, addable, fill2) = (std::rc::Rc::downgrade(sh), list.clone(), addable.clone(), fill.clone());
+        std::rc::Rc::new(move || {
+            let Some(sh) = shw.upgrade() else { return };
+            while let Some(c) = list.first_child() { list.remove(&c); }
+            while let Some(c) = addable.first_child() { addable.remove(&c); }
+            let apps = dock::all_apps();
+            let pinned = sh.config.borrow().pinned.clone();
+            for id in &pinned {
+                let name = dock::find_app(&apps, id).map(|a| a.name).unwrap_or_else(|| if id == "google-chrome" { "Google Chrome (s'installe à la 1re connexion)".into() } else { id.clone() });
+                let rm = gtk::Button::from_icon_name("list-remove-symbolic");
+                rm.set_tooltip_text(Some("Retirer"));
+                let (sh2, id2, fill3) = (sh.clone(), id.clone(), fill2.clone());
+                rm.connect_clicked(move |_| {
+                    sh2.toggle_pin(&id2);
+                    let f = fill3.borrow().clone();
+                    if let Some(f) = f { glib::idle_add_local_once(move || f()); }
+                });
+                list.append(&row(&name, None, &rm));
+            }
+            for a in apps.iter().filter(|a| !pinned.contains(&a.id)) {
+                let b = gtk::Button::with_label(&format!("+ {}", a.name));
+                let (sh2, id2, fill3) = (sh.clone(), a.id.clone(), fill2.clone());
+                b.connect_clicked(move |_| {
+                    sh2.toggle_pin(&id2);
+                    let f = fill3.borrow().clone();
+                    if let Some(f) = f { glib::idle_add_local_once(move || f()); }
+                });
+                addable.append(&b);
+            }
+        })
+    };
+    *fill.borrow_mut() = Some(f.clone());
+    f();
+    sc
+}
+
+fn about_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("À propos");
+    let logo = gtk::Image::from_file("/usr/share/claude-os/logo.svg");
+    logo.set_pixel_size(96);
+    logo.set_halign(gtk::Align::Start);
+    v.append(&logo);
+    let cpu = std::fs::read_to_string("/proc/cpuinfo").ok()
+        .and_then(|c| c.lines().find(|l| l.starts_with("model name")).and_then(|l| l.split(':').nth(1)).map(|s| s.trim().to_string()))
+        .unwrap_or_else(|| "inconnu".into());
+    let mem = std::fs::read_to_string("/proc/meminfo").ok().map(|m| {
+        let get = |k: &str| m.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        let (total, avail) = (get("MemTotal:"), get("MemAvailable:"));
+        format!("{:.1} Go utilisés sur {:.1} Go", (total - avail) as f64 / 1048576.0, total as f64 / 1048576.0)
+    }).unwrap_or_default();
+    let disk = util::output(&["df", "-h", "--output=used,size", "/"]).and_then(|o| o.lines().nth(1).map(|l| {
+        let p: Vec<_> = l.split_whitespace().collect();
+        format!("{} utilisés sur {}", p.first().unwrap_or(&"?"), p.get(1).unwrap_or(&"?"))
+    })).unwrap_or_default();
+    for (k, val) in [("Système", "Claude OS 1.0 (base Ubuntu 26.04 LTS)".to_string()), ("Processeur", cpu), ("Mémoire", mem), ("Disque", disk)] {
+        let l = gtk::Label::new(Some(&val));
+        l.set_selectable(true);
+        v.append(&row(k, None, &l));
+    }
+    sc
+}

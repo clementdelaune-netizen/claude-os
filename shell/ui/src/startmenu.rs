@@ -38,7 +38,7 @@ impl StartMenu {
         card.set_size_request(620, 560);
 
         let entry = gtk::SearchEntry::new();
-        entry.set_placeholder_text(Some("Rechercher une application"));
+        entry.set_placeholder_text(Some("Rechercher une appli ou un fichier"));
         entry.add_css_class("menu-search");
         card.append(&entry);
 
@@ -57,6 +57,16 @@ impl StartMenu {
         flow.add_css_class("app-grid");
         let scroll = gtk::ScrolledWindow::builder().child(&flow).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         card.append(&scroll);
+        let files_title = gtk::Label::new(Some("Fichiers"));
+        files_title.add_css_class("section-title");
+        files_title.set_halign(gtk::Align::Start);
+        files_title.set_visible(false);
+        card.append(&files_title);
+        let files = gtk::ListBox::new();
+        files.add_css_class("file-results");
+        files.set_selection_mode(gtk::SelectionMode::None);
+        files.set_visible(false);
+        card.append(&files);
         let empty = gtk::Label::new(Some("Aucune application trouvée"));
         empty.add_css_class("dim");
         empty.set_visible(false);
@@ -74,6 +84,17 @@ impl StartMenu {
         user.set_hexpand(true);
         user.set_xalign(0.0);
         foot.append(&user);
+        {
+            let b = gtk::Button::from_icon_name("preferences-system-symbolic");
+            b.add_css_class("power");
+            b.set_tooltip_text(Some("Paramètres"));
+            let (win2, shw) = (win.clone(), Rc::downgrade(sh));
+            b.connect_clicked(move |_| {
+                win2.set_visible(false);
+                if let Some(sh) = shw.upgrade() { crate::settings::show(&sh); }
+            });
+            foot.append(&b);
+        }
         for (icon, tip, cmd) in [
             ("system-lock-screen-symbolic", "Verrouiller", vec!["claude-lock"]),
             ("system-reboot-symbolic", "Redémarrer", vec!["systemctl", "reboot"]),
@@ -116,13 +137,26 @@ impl StartMenu {
         let apps: Rc<RefCell<Vec<App>>> = Rc::new(RefCell::new(Vec::new()));
         let refill: Rc<dyn Fn()> = {
             let (apps, flow, entry, empty, win) = (apps.clone(), flow.clone(), entry.clone(), empty.clone(), win.clone());
+            let shw = Rc::downgrade(sh);
             Rc::new(move || {
                 while let Some(c) = flow.first_child() { flow.remove(&c); }
                 let list = apps.borrow();
                 let found = search::filter(&list, &entry.text());
                 empty.set_visible(found.is_empty());
                 for a in found {
-                    flow.append(&app_tile(a, &win));
+                    let tile = app_tile(a, &win);
+                    if let Some(sh) = shw.upgrade() {
+                        let (id, t2) = (a.id.clone(), tile.clone());
+                        let g = gtk::GestureClick::new();
+                        g.set_button(gdk::BUTTON_SECONDARY);
+                        g.connect_pressed(move |_, _, _, _| {
+                            let label = if sh.is_pinned(&id) { "Retirer de la barre" } else { "Épingler à la barre" };
+                            let (sh2, id2) = (sh.clone(), id.clone());
+                            dock::context_menu(&t2, vec![(label, Box::new(move || sh2.toggle_pin(&id2)))]);
+                        });
+                        tile.add_controller(g);
+                    }
+                    flow.append(&tile);
                 }
                 if let Some(first) = flow.child_at_index(0) {
                     flow.select_child(&first);
@@ -131,7 +165,33 @@ impl StartMenu {
         };
         {
             let r = refill.clone();
-            entry.connect_search_changed(move |_| r());
+            let (files, files_title, win2) = (files.clone(), files_title.clone(), win.clone());
+            let gen = Rc::new(std::cell::Cell::new(0u64));
+            entry.connect_search_changed(move |e| {
+                r();
+                let q = e.text().to_string();
+                gen.set(gen.get() + 1);
+                let my = gen.get();
+                while let Some(c) = files.first_child() { files.remove(&c); }
+                files.set_visible(false);
+                files_title.set_visible(false);
+                if q.trim().chars().count() < 2 { return; }
+                let (files, files_title, gen, win2) = (files.clone(), files_title.clone(), gen.clone(), win2.clone());
+                util::run_async(
+                    move || {
+                        let home = glib::home_dir();
+                        claude_core::files::search(&home, &q, 6, 4000)
+                    },
+                    move |found| {
+                        if gen.get() != my { return; } // une recherche plus récente a remplacé celle-ci
+                        files_title.set_visible(!found.is_empty());
+                        files.set_visible(!found.is_empty());
+                        for p in found {
+                            files.append(&file_row(&p, &win2));
+                        }
+                    },
+                );
+            });
         }
         {
             let (flow, win) = (flow.clone(), win.clone());
@@ -183,6 +243,37 @@ impl StartMenu {
             self.entry.grab_focus();
         }
     }
+}
+
+fn file_row(p: &std::path::Path, win: &gtk::ApplicationWindow) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.add_css_class("flat");
+    b.add_css_class("file-row");
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    let is_dir = p.is_dir();
+    h.append(&gtk::Image::from_icon_name(if is_dir { "folder" } else { "text-x-generic" }));
+    let name = gtk::Label::new(Some(&p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+    name.set_xalign(0.0);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    h.append(&name);
+    let dir = gtk::Label::new(Some(&p.parent().map(|d| d.to_string_lossy().replace(&*glib::home_dir().to_string_lossy(), "~")).unwrap_or_default()));
+    dir.add_css_class("dim");
+    dir.set_hexpand(true);
+    dir.set_xalign(1.0);
+    dir.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+    h.append(&dir);
+    b.set_child(Some(&h));
+    let (p, win) = (p.to_path_buf(), win.clone());
+    b.connect_clicked(move |_| {
+        win.set_visible(false);
+        if p.is_dir() {
+            util::spawn(&["rustyfiles-launch".to_string(), p.to_string_lossy().to_string()]);
+        } else {
+            let uri = gtk::gio::File::for_path(&p).uri();
+            let _ = gtk::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk::gio::AppLaunchContext>);
+        }
+    });
+    b
 }
 
 fn app_tile(a: &App, _win: &gtk::ApplicationWindow) -> gtk::FlowBoxChild {

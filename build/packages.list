@@ -1,0 +1,88 @@
+# Noyau, démarrage live, micrologiciels
+linux-generic
+linux-firmware
+firmware-sof-signed
+initramfs-tools
+casper
+# Démarrage du système installé (BIOS, UEFI 64 et 32 bits, Secure Boot)
+grub-pc-bin
+grub-efi-amd64-bin
+grub-efi-ia32-bin
+grub-efi-amd64-signed
+shim-signed
+efibootmgr
+grub2-common
+# Base
+systemd-sysv
+systemd-timesyncd
+systemd-zram-generator
+dbus-user-session
+sudo
+polkitd
+pkexec
+locales
+keyboard-configuration
+console-setup
+tzdata
+ca-certificates
+curl
+less
+nano
+# Python (demandé)
+python3
+python3-pip
+python3-venv
+git
+# Petites applis (éditeur, images, PDF, calculatrice)
+mousepad
+loupe
+zathura
+zathura-pdf-poppler
+galculator
+celluloid
+mpv
+wlsunset
+xdg-utils
+xdg-user-dirs
+thermald
+# Réseau
+network-manager
+wpasupplicant
+iw
+nm-connection-editor
+# Son
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-ucm-conf
+# Graphique
+libgl1-mesa-dri
+mesa-vulkan-drivers
+libvulkan1
+vulkan-tools
+xwayland
+labwc
+greetd
+foot
+mako-notifier
+swaylock
+grim
+libnotify-bin
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+librsvg2-common
+libgtk-4-1
+libgtk4-layer-shell0
+fonts-inter
+fonts-dejavu-core
+fonts-noto-color-emoji
+papirus-icon-theme
+adwaita-icon-theme
+# rustyfiles
+libxkbcommon-x11-0
+libxcb-xkb1
+libwayland-egl1
+fontconfig
+# Installateur (retiré du système installé)
+calamares

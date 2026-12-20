@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Paramètres
+Comment=Apparence, Wi-Fi, son, barre des tâches
+Exec=claude-shell --settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;

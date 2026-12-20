@@ -5,6 +5,7 @@ use std::path::PathBuf;
 pub struct Config {
     pub theme: String,
     pub wallpaper: Option<String>,
+    pub pinned: Vec<String>,
 }
 
 fn path() -> PathBuf {
@@ -16,13 +17,14 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::parse("") };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
                     match k.trim() {
                         "theme" if v.trim() == "light" || v.trim() == "dark" => c.theme = v.trim().into(),
                         "wallpaper" if !v.trim().is_empty() => c.wallpaper = Some(v.trim().into()),
+                        "pinned" => c.pinned = claude_core::pins::parse(v),
                         _ => {}
                     }
                 }
@@ -36,7 +38,7 @@ impl Config {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let mut s = format!("theme={}\n", self.theme);
+        let mut s = format!("theme={}\npinned={}\n", self.theme, claude_core::pins::serialize(&self.pinned));
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));
         }

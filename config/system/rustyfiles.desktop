@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=rustyfiles
+Name[fr]=Fichiers
+Comment=Explorateur de fichiers
+Exec=rustyfiles-launch %U
+Icon=rustyfiles
+Terminal=false
+Categories=Utility;FileManager;
+MimeType=inode/directory;
+StartupWMClass=rustyfiles

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Session live : si on a choisi « Installer Claude OS » au démarrage, ouvre l'installateur.
+grep -q "boot=casper" /proc/cmdline || exit 0
+sleep 3
+if grep -q "claude-install" /proc/cmdline; then
+  exec claude-install
+fi
+notify-send -a "Claude OS" -i /usr/share/claude-os/logo.svg "Bienvenue dans Claude OS (mode essai)" "Rien n'est modifié sur ce PC. Pour l'installer : menu Démarrer → « Installer Claude OS »."

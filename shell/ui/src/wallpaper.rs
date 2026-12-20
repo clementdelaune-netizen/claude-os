@@ -22,12 +22,14 @@ pub fn build(sh: &ShellRef) {
     pic.set_can_shrink(true);
     set_picture(&pic, sh.config.borrow().wallpaper.as_deref());
     win.set_child(Some(&pic));
+    *sh.wallpaper_pic.borrow_mut() = Some(pic.clone());
 
     // clic droit : menu du bureau
     let menu = gio::Menu::new();
     menu.append(Some("Changer le fond d'écran…"), Some("desk.wallpaper"));
     menu.append(Some("Fond d'écran par défaut"), Some("desk.default-wallpaper"));
     menu.append(Some("Basculer thème clair / sombre"), Some("desk.theme"));
+    menu.append(Some("Paramètres"), Some("desk.settings"));
     menu.append(Some("Ouvrir un terminal"), Some("desk.terminal"));
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
     pop.set_parent(&pic);
@@ -35,55 +37,29 @@ pub fn build(sh: &ShellRef) {
 
     let group = gio::SimpleActionGroup::new();
     {
-        let (sh, pic, win) = (sh.clone(), pic.clone(), win.clone());
+        let sh = sh.clone();
         let a = gio::SimpleAction::new("wallpaper", None);
-        a.connect_activate(move |_, _| {
-            let filter = gtk::FileFilter::new();
-            filter.set_name(Some("Images"));
-            filter.add_mime_type("image/*");
-            let filters = gio::ListStore::new::<gtk::FileFilter>();
-            filters.append(&filter);
-            let dlg = gtk::FileDialog::builder().title("Choisir un fond d'écran").modal(true).filters(&filters).build();
-            if let Some(pics) = gtk::glib::user_special_dir(gtk::glib::UserDirectory::Pictures) {
-                dlg.set_initial_folder(Some(&gio::File::for_path(pics)));
-            }
-            let (sh, pic) = (sh.clone(), pic.clone());
-            dlg.open(None::<&gtk::Window>, gio::Cancellable::NONE, move |res| {
-                if let Ok(f) = res {
-                    if let Some(p) = f.path() {
-                        let p = p.to_string_lossy().to_string();
-                        set_picture(&pic, Some(&p));
-                        let mut c = sh.config.borrow_mut();
-                        c.wallpaper = Some(p);
-                        c.save();
-                    }
-                }
-            });
-            let _ = &win;
-        });
+        a.connect_activate(move |_, _| choose_wallpaper(&sh, None));
         group.add_action(&a);
     }
     {
-        let (sh, pic) = (sh.clone(), pic.clone());
+        let sh = sh.clone();
+        let a = gio::SimpleAction::new("settings", None);
+        a.connect_activate(move |_, _| crate::settings::show(&sh));
+        group.add_action(&a);
+    }
+    {
+        let sh = sh.clone();
         let a = gio::SimpleAction::new("default-wallpaper", None);
-        a.connect_activate(move |_, _| {
-            set_picture(&pic, None);
-            let mut c = sh.config.borrow_mut();
-            c.wallpaper = None;
-            c.save();
-        });
+        a.connect_activate(move |_, _| sh.set_wallpaper(None));
         group.add_action(&a);
     }
     {
         let sh = sh.clone();
         let a = gio::SimpleAction::new("theme", None);
         a.connect_activate(move |_, _| {
-            {
-                let mut c = sh.config.borrow_mut();
-                c.theme = if c.theme == "light" { "dark".into() } else { "light".into() };
-                c.save();
-            }
-            sh.apply_theme();
+            let next = if sh.config.borrow().theme == "light" { "dark" } else { "light" };
+            sh.set_theme(next);
         });
         group.add_action(&a);
     }
@@ -107,7 +83,28 @@ pub fn build(sh: &ShellRef) {
     win.present();
 }
 
-fn set_picture(pic: &gtk::Picture, path: Option<&str>) {
+/// Ouvre le sélecteur d'image et applique le fond choisi.
+pub fn choose_wallpaper(sh: &ShellRef, parent: Option<&gtk::Window>) {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("Images"));
+    filter.add_mime_type("image/*");
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    let dlg = gtk::FileDialog::builder().title("Choisir un fond d'écran").modal(true).filters(&filters).build();
+    if let Some(pics) = gtk::glib::user_special_dir(gtk::glib::UserDirectory::Pictures) {
+        dlg.set_initial_folder(Some(&gio::File::for_path(pics)));
+    }
+    let sh = sh.clone();
+    dlg.open(parent, gio::Cancellable::NONE, move |res| {
+        if let Ok(f) = res {
+            if let Some(p) = f.path() {
+                sh.set_wallpaper(Some(p.to_string_lossy().to_string()));
+            }
+        }
+    });
+}
+
+pub fn set_picture(pic: &gtk::Picture, path: Option<&str>) {
     let path = path.filter(|p| std::path::Path::new(p).exists()).unwrap_or(DEFAULT_WALLPAPER);
     pic.set_filename(Some(path));
 }

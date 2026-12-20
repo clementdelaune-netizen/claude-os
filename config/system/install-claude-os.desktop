@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Installer Claude OS
+Comment=Installer Claude OS sur ce PC (efface tout le disque)
+Exec=claude-install
+Icon=/usr/share/claude-os/logo.svg
+Terminal=false

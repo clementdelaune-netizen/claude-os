@@ -1,0 +1,10 @@
+[terminal]
+vt = 1
+
+[default_session]
+command = "agreety --cmd labwc"
+user = "_greetd"
+
+[initial_session]
+command = "labwc"
+user = "claude"

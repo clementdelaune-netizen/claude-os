@@ -1,0 +1,8 @@
+#!/bin/sh
+# Lance rustyfiles. Si la puce graphique n'offre pas Vulkan, on utilise le moteur logiciel (lavapipe).
+if ! vulkaninfo --summary >/dev/null 2>&1 || ! vulkaninfo --summary 2>/dev/null | grep -q "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU\|PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"; then
+  for icd in /usr/share/vulkan/icd.d/lvp_icd.*.json /usr/share/vulkan/icd.d/lvp_icd.json; do
+    [ -f "$icd" ] && export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" && break
+  done
+fi
+exec rustyfiles "$@"
