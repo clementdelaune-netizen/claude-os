@@ -40,7 +40,7 @@ cp "$R/usr/lib/shim/shimx64.efi.signed.latest" "$I/EFI/boot/bootx64.efi"
 cp "$R/usr/lib/shim/mmx64.efi" "$I/EFI/boot/mmx64.efi"
 cp "$R/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed" "$I/EFI/boot/grubx64.efi"
 # UEFI 32 bits (mini PC Atom) : grub autonome
-grub-mkstandalone -O i386-efi -o "$I/EFI/boot/bootia32.efi" --modules="$MODS" "boot/grub/grub.cfg=$EMB"
+grub-mkstandalone -O i386-efi -o "$I/EFI/boot/bootia32.efi" --modules="$MODS" "boot/grub/grub.cfg=$EMB" "boot/grub/fonts/unicode.pf2=/usr/share/grub/unicode.pf2"
 
 # partition EFI (El Torito + GPT)
 EFIIMG="$W/efi.img"; rm -f "$EFIIMG"
