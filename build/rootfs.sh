@@ -52,7 +52,7 @@ fi
 
 # Fichiers de Claude OS
 install -Dm755 "$W/debs/claude-shell" "$R/usr/bin/claude-shell"
-for f in claude-lock rustyfiles-launch claude-install claude-live-welcome; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
+for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
 install -Dm755 "$HERE/packaging/chrome-setup/claude-chrome-setup" "$R/usr/bin/claude-chrome-setup"
 install -Dm755 "$HERE/packaging/chrome-setup/chrome-install" "$R/usr/libexec/claude-os/chrome-install"
 install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/etc/systemd/system/claude-chrome-setup.service"
@@ -63,12 +63,14 @@ install -Dm644 "$HERE/assets/startup.wav" "$R/usr/share/claude-os/startup.wav"
 mkdir -p "$R/usr/share/claude-os/wallpapers"; cp "$HERE"/assets/wallpapers/*.svg "$R/usr/share/claude-os/wallpapers/"
 cp "$HERE/assets/wallpaper.png" "$R/usr/share/claude-os/wallpapers/claude-os.png"
 install -Dm644 "$HERE/config/mako/config" "$R/etc/xdg/mako/config"
+install -Dm644 "$HERE/config/mako/config" "$R/etc/skel/.config/mako/config"
+install -Dm644 "$HERE/config/system/greetd.service.d/10-claude.conf" "$R/etc/systemd/system/greetd.service.d/10-claude.conf"
 install -Dm644 "$HERE/config/system/claude-settings.desktop" "$R/usr/local/share/applications/claude-settings.desktop"
 # écran de démarrage animé : thème « spinner » avec le logo Claude OS
 if [ -d "$R/usr/share/plymouth/themes/spinner" ]; then
   rm -rf "$R/usr/share/plymouth/themes/claude-os"; cp -r "$R/usr/share/plymouth/themes/spinner" "$R/usr/share/plymouth/themes/claude-os"
   install -m644 "$HERE/assets/splash.png" "$R/usr/share/plymouth/themes/claude-os/watermark.png"
-  sed -i "s/^Name=.*/Name=Claude OS/; s#themes/spinner#themes/claude-os#g; s/^WatermarkVerticalAlignment=.*/WatermarkVerticalAlignment=.45/" "$R/usr/share/plymouth/themes/claude-os/spinner.plymouth"
+  sed -i "s/^Name=.*/Name=Claude OS/; s#^ImageDir=.*#ImageDir=/usr/share/plymouth/themes/claude-os#; s/^WatermarkVerticalAlignment=.*/WatermarkVerticalAlignment=.45/" "$R/usr/share/plymouth/themes/claude-os/spinner.plymouth"
   mv "$R/usr/share/plymouth/themes/claude-os/spinner.plymouth" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth"
   grep -q "^WatermarkVerticalAlignment" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth" || sed -i "/^\[two-step\]/a WatermarkVerticalAlignment=.45" "$R/usr/share/plymouth/themes/claude-os/claude-os.plymouth"
   "$CH" "$R" bash -c 'plymouth-set-default-theme claude-os || update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth /usr/share/plymouth/themes/claude-os/claude-os.plymouth 200'

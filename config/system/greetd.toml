@@ -2,9 +2,9 @@
 vt = 1
 
 [default_session]
-command = "agreety --cmd labwc"
+command = "agreety --cmd claude-session"
 user = "_greetd"
 
 [initial_session]
-command = "labwc"
+command = "claude-session"
 user = "claude"
