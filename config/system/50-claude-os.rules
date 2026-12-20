@@ -1,0 +1,7 @@
+// Paramètres > Date et heure : l'utilisateur (groupe sudo, session active) règle l'heure sans fenêtre de mot de passe.
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.timedate1.") == 0 &&
+        subject.isInGroup("sudo") && subject.active && subject.local) {
+        return polkit.Result.YES;
+    }
+});

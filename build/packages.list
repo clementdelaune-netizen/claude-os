@@ -42,6 +42,9 @@ galculator
 celluloid
 mpv
 wlsunset
+swayidle
+wlopm
+brightnessctl
 xdg-utils
 # Bureautique, Bluetooth, impression, mises à jour, sons, démarrage animé, capture de zone
 libreoffice-writer

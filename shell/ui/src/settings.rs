@@ -31,6 +31,11 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&dock_page(sh), Some("dock"), "Barre des tâches");
     stack.add_titled(&desktop_page(sh), Some("desktop"), "Bureau et widgets");
     stack.add_titled(&devices_page(), Some("devices"), "Bluetooth et imprimantes");
+    stack.add_titled(&display_page(sh), Some("display"), "Écran et veille");
+    stack.add_titled(&startup_page(sh), Some("startup"), "Applis au démarrage");
+    stack.add_titled(&input_page(sh), Some("input"), "Clavier et souris");
+    stack.add_titled(&datetime_page(), Some("datetime"), "Date et heure");
+    stack.add_titled(&account_page(), Some("account"), "Compte");
     stack.add_titled(&about_page(), Some("about"), "À propos");
     stack.connect_visible_child_name_notify(move |s| {
         if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
@@ -296,6 +301,25 @@ fn sound_page() -> gtk::ScrolledWindow {
 
 fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
     let (sc, v) = page("Barre des tâches");
+    {
+        let sizes = ["petit", "moyen", "grand"];
+        let dd = gtk::DropDown::from_strings(&["Petite", "Moyenne", "Grande"]);
+        dd.set_selected(sizes.iter().position(|x| *x == sh.config.borrow().dock_size).unwrap_or(1) as u32);
+        let sh2 = sh.clone();
+        dd.connect_selected_notify(move |d| {
+            { let mut c = sh2.config.borrow_mut(); c.dock_size = sizes[(d.selected() as usize).min(2)].into(); c.save(); }
+            sh2.refresh_dock();
+        });
+        v.append(&row("Taille de la barre", None, &dd));
+        let sw = gtk::Switch::new();
+        sw.set_active(sh.config.borrow().dock_autohide);
+        let sh2 = sh.clone();
+        sw.connect_active_notify(move |s| {
+            { let mut c = sh2.config.borrow_mut(); c.dock_autohide = s.is_active(); c.save(); }
+            sh2.refresh_dock();
+        });
+        v.append(&row("Cacher la barre automatiquement", Some("Elle revient quand la souris touche le bas de l'écran."), &sw));
+    }
     let hint = gtk::Label::new(Some("Applis épinglées dans la barre du bas. Astuce : clic droit sur une appli du menu Démarrer → « Épingler à la barre »."));
     hint.set_wrap(true);
     hint.set_xalign(0.0);
@@ -375,5 +399,238 @@ fn about_page() -> gtk::ScrolledWindow {
         l.set_selectable(true);
         v.append(&row(k, None, &l));
     }
+    sc
+}
+
+fn minutes_dropdown(choices: &'static [u32], current: u32, on_change: impl Fn(u32) + 'static) -> gtk::DropDown {
+    let labels: Vec<String> = choices.iter().map(|m| if *m == 0 { "Jamais".to_string() } else if *m >= 60 { format!("{} h", m / 60) } else { format!("{m} min") }).collect();
+    let refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+    let dd = gtk::DropDown::from_strings(&refs);
+    dd.set_selected(choices.iter().position(|m| *m == current).unwrap_or(0) as u32);
+    dd.connect_selected_notify(move |d| on_change(choices[(d.selected() as usize).min(choices.len() - 1)]));
+    dd
+}
+
+fn note(v: &gtk::Box, text: &str) -> gtk::Label {
+    let l = gtk::Label::new(Some(text));
+    l.set_wrap(true);
+    l.set_xalign(0.0);
+    l.add_css_class("dim");
+    v.append(&l);
+    l
+}
+
+fn section(v: &gtk::Box, text: &str) {
+    let t = gtk::Label::new(Some(text));
+    t.add_css_class("section-title");
+    t.set_xalign(0.0);
+    v.append(&t);
+}
+
+fn display_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Écran et veille");
+    // taille du texte
+    let sizes = [100u32, 115, 130, 150];
+    let dd = gtk::DropDown::from_strings(&["Normale", "Un peu plus grande", "Grande", "Très grande"]);
+    dd.set_selected(sizes.iter().position(|x| *x == sh.config.borrow().text_scale).unwrap_or(0) as u32);
+    let sh2 = sh.clone();
+    dd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.text_scale = sizes[(d.selected() as usize).min(3)]; c.save(); }
+        sh2.apply_text_scale();
+    });
+    v.append(&row("Taille du texte", Some("Pour toutes les applis (certaines au prochain lancement)."), &dd));
+    // luminosité (écrans avec rétroéclairage réglable)
+    let bright = util::output(&["brightnessctl", "-m", "-c", "backlight"])
+        .and_then(|o| o.split(',').nth(3).map(|p| p.trim().trim_end_matches('%').to_string()))
+        .and_then(|p| p.parse::<f64>().ok());
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 5.0, 100.0, 1.0);
+    scale.set_size_request(260, -1);
+    match bright {
+        Some(b) => scale.set_value(b),
+        None => { scale.set_sensitive(false); scale.set_value(100.0); }
+    }
+    let pending: std::rc::Rc<std::cell::Cell<Option<glib::SourceId>>> = Default::default();
+    scale.connect_value_changed(move |s| {
+        let val = s.value().round() as u32;
+        if let Some(id) = pending.take() { id.remove(); }
+        let p2 = pending.clone();
+        pending.set(Some(glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+            p2.set(None);
+            util::spawn_str(&["brightnessctl", "-q", "-c", "backlight", "set", &format!("{val}%")]);
+        })));
+    });
+    v.append(&row("Luminosité", Some(if bright.is_some() { "Clarté de l'écran." } else { "Cet écran ne se règle pas d'ici : utilise les boutons de l'écran." }), &scale));
+    section(&v, "Veille");
+    let sh2 = sh.clone();
+    let scr = minutes_dropdown(&[0, 2, 5, 10, 15, 30, 60], sh.config.borrow().idle_screen, move |m| {
+        { let mut c = sh2.config.borrow_mut(); c.idle_screen = m; c.save(); }
+        sh2.apply_idle();
+    });
+    v.append(&row("Éteindre l'écran après", Some("Sans toucher la souris ni le clavier."), &scr));
+    let sh2 = sh.clone();
+    let slp = minutes_dropdown(&[0, 15, 30, 60, 120], sh.config.borrow().idle_sleep, move |m| {
+        { let mut c = sh2.config.borrow_mut(); c.idle_sleep = m; c.save(); }
+        sh2.apply_idle();
+    });
+    v.append(&row("Mettre le PC en veille après", Some("Appuie sur le bouton marche ou une touche pour le réveiller."), &slp));
+    sc
+}
+
+fn startup_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Applis au démarrage");
+    note(&v, "Les applis cochées s'ouvrent toutes seules quand Claude OS démarre.");
+    let chosen = sh.config.borrow().startup_apps.clone();
+    for a in dock::all_apps() {
+        let sw = gtk::Switch::new();
+        sw.set_active(chosen.contains(&a.id));
+        let (sh2, id) = (sh.clone(), a.id.clone());
+        sw.connect_active_notify(move |s| {
+            let mut c = sh2.config.borrow_mut();
+            c.startup_apps.retain(|x| *x != id);
+            if s.is_active() { c.startup_apps.push(id.clone()); }
+            c.save();
+        });
+        let r = row(&a.name, None, &sw);
+        let img = gtk::Image::from_icon_name(a.icon.as_deref().unwrap_or("application-x-executable"));
+        img.set_pixel_size(28);
+        r.prepend(&img);
+        v.append(&r);
+    }
+    sc
+}
+
+const LAYOUTS: &[(&str, &str)] = &[("fr", "Français (AZERTY)"), ("be", "Belge (AZERTY)"), ("ch", "Suisse (QWERTZ)"), ("ca", "Canadien français"), ("us", "Anglais (QWERTY)")];
+
+fn input_page(sh: &ShellRef) -> gtk::ScrolledWindow {
+    let (sc, v) = page("Clavier et souris");
+    let names: Vec<&str> = LAYOUTS.iter().map(|(_, n)| *n).collect();
+    let dd = gtk::DropDown::from_strings(&names);
+    dd.set_selected(LAYOUTS.iter().position(|(k, _)| *k == sh.config.borrow().kb_layout).unwrap_or(0) as u32);
+    let sh2 = sh.clone();
+    dd.connect_selected_notify(move |d| {
+        { let mut c = sh2.config.borrow_mut(); c.kb_layout = LAYOUTS[(d.selected() as usize).min(LAYOUTS.len() - 1)].0.into(); c.save(); }
+        sh2.apply_input();
+    });
+    v.append(&row("Disposition du clavier", Some("Si ça ne change pas tout de suite : ferme la session et rouvre-la."), &dd));
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, -10.0, 10.0, 1.0);
+    scale.set_size_request(260, -1);
+    scale.set_value(sh.config.borrow().mouse_speed as f64);
+    scale.add_mark(0.0, gtk::PositionType::Bottom, Some("normal"));
+    let pending: std::rc::Rc<std::cell::Cell<Option<glib::SourceId>>> = Default::default();
+    let sh2 = sh.clone();
+    scale.connect_value_changed(move |s| {
+        let val = s.value().round() as i32;
+        if let Some(id) = pending.take() { id.remove(); }
+        let (p2, sh3) = (pending.clone(), sh2.clone());
+        pending.set(Some(glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            p2.set(None);
+            { let mut c = sh3.config.borrow_mut(); c.mouse_speed = val; c.save(); }
+            sh3.apply_input();
+        })));
+    });
+    v.append(&row("Vitesse de la souris", Some("À gauche plus lent, à droite plus rapide."), &scale));
+    sc
+}
+
+fn datetime_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Date et heure");
+    let status = note(&v, "");
+    let refresh_status = {
+        let status = status.downgrade();
+        move || {
+            let Some(status) = status.upgrade() else { return };
+            let now = glib::DateTime::now_local().ok().and_then(|d| d.format("%A %d %B %Y, %H:%M").ok()).map(|s| s.to_string()).unwrap_or_default();
+            status.set_text(&format!("Maintenant : {now}"));
+        }
+    };
+    refresh_status();
+    // heure automatique
+    let ntp = gtk::Switch::new();
+    ntp.set_active(util::output(&["timedatectl", "show", "-p", "NTP", "--value"]).map(|o| o.trim() == "yes").unwrap_or(true));
+    ntp.connect_active_notify(|s| util::spawn_str(&["timedatectl", "set-ntp", if s.is_active() { "true" } else { "false" }]));
+    v.append(&row("Mettre l'heure à jour toute seule", Some("Avec internet. Coupe-le pour régler l'heure à la main."), &ntp));
+    // fuseau horaire
+    let zones: Vec<String> = util::output(&["timedatectl", "list-timezones"]).map(|o| o.lines().map(|l| l.to_string()).collect()).unwrap_or_default();
+    let current = util::output(&["timedatectl", "show", "-p", "Timezone", "--value"]).map(|o| o.trim().to_string()).unwrap_or_default();
+    let refs: Vec<&str> = zones.iter().map(|s| s.as_str()).collect();
+    let dd = gtk::DropDown::from_strings(&refs);
+    dd.set_enable_search(true);
+    dd.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
+    if let Some(i) = zones.iter().position(|z| *z == current) { dd.set_selected(i as u32); }
+    let zones2 = zones.clone();
+    let rs = refresh_status.clone();
+    dd.connect_selected_notify(move |d| {
+        if let Some(z) = zones2.get(d.selected() as usize) {
+            let _ = std::process::Command::new("timedatectl").args(["set-timezone", z]).status();
+            rs();
+        }
+    });
+    v.append(&row("Fuseau horaire", Some("France : Europe/Paris. Tape pour chercher."), &dd));
+    // réglage manuel
+    section(&v, "Régler à la main");
+    let now = glib::DateTime::now_local().ok();
+    let cal = gtk::Calendar::new();
+    let (hb, h, m) = time_picker(now.as_ref().map(|d| (d.hour() as u8, d.minute() as u8)).unwrap_or((12, 0)));
+    let apply = gtk::Button::with_label("Appliquer");
+    apply.add_css_class("suggested-action");
+    let (cal2, h2, m2, ntp2) = (cal.clone(), h.clone(), m.clone(), ntp.clone());
+    apply.connect_clicked(move |_| {
+        let d = cal2.date();
+        let when = format!("{:04}-{:02}-{:02} {:02}:{:02}:00", d.year(), d.month(), d.day_of_month(), h2.value() as u32, m2.value() as u32);
+        ntp2.set_active(false);
+        let _ = std::process::Command::new("timedatectl").args(["set-ntp", "false"]).status();
+        let _ = std::process::Command::new("timedatectl").args(["set-time", &when]).status();
+        refresh_status();
+    });
+    v.append(&cal);
+    v.append(&row("Heure", None, &hb));
+    v.append(&apply);
+    sc
+}
+
+fn account_page() -> gtk::ScrolledWindow {
+    let (sc, v) = page("Compte");
+    let user = glib::user_name().to_string_lossy().to_string();
+    let live = std::path::Path::new("/run/casper").exists() || std::fs::read_to_string("/proc/cmdline").map(|c| c.contains("boot=casper")).unwrap_or(false);
+    if live {
+        note(&v, "Tu es dans l'essai (clé USB) : le mot de passe se règle après l'installation.");
+        return sc;
+    }
+    let has_pw = std::path::Path::new("/etc/claude-os/lock-at-login").exists();
+    note(&v, &format!("Utilisateur : {user}. {}", if has_pw { "Un mot de passe est demandé au démarrage." } else { "Pas de mot de passe pour l'instant." }));
+    let old = gtk::PasswordEntry::new();
+    old.set_show_peek_icon(true);
+    let new1 = gtk::PasswordEntry::new();
+    new1.set_show_peek_icon(true);
+    let new2 = gtk::PasswordEntry::new();
+    new2.set_show_peek_icon(true);
+    if has_pw { v.append(&row("Mot de passe actuel", None, &old)); }
+    v.append(&row("Nouveau mot de passe", Some("Laisse vide pour ne plus avoir de mot de passe."), &new1));
+    v.append(&row("Retape-le", None, &new2));
+    let msg = note(&v, "");
+    let btn = gtk::Button::with_label("Enregistrer");
+    btn.add_css_class("suggested-action");
+    btn.set_halign(gtk::Align::Start);
+    v.append(&btn);
+    btn.connect_clicked(move |_| {
+        let (o, a, b) = (old.text().to_string(), new1.text().to_string(), new2.text().to_string());
+        if a != b { msg.set_text("Les deux mots de passe ne sont pas pareils."); return; }
+        if a.contains(['\n', ':']) { msg.set_text("Le mot de passe ne peut pas contenir « : »."); return; }
+        let script = if a.is_empty() {
+            format!("passwd -d {user} && rm -f /etc/claude-os/lock-at-login && echo '{user} ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/90-claude-os && chmod 440 /etc/sudoers.d/90-claude-os")
+        } else {
+            format!("IFS= read -r p && printf '%s:%s\\n' {user} \"$p\" | chpasswd && mkdir -p /etc/claude-os && touch /etc/claude-os/lock-at-login && rm -f /etc/sudoers.d/90-claude-os")
+        };
+        let mut input = String::new();
+        if has_pw { input.push_str(&o); input.push('\n'); }
+        if !a.is_empty() { input.push_str(&a); input.push('\n'); }
+        let ok = std::process::Command::new("sudo")
+            .args(["-S", "-p", "", "sh", "-c", &script])
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn()
+            .and_then(|mut c| { use std::io::Write; if let Some(mut si) = c.stdin.take() { let _ = si.write_all(input.as_bytes()); } c.wait() })
+            .map(|s| s.success()).unwrap_or(false);
+        msg.set_text(if !ok { "Ça n'a pas marché : vérifie le mot de passe actuel." } else if a.is_empty() { "C'est fait : plus de mot de passe." } else { "C'est fait : le nouveau mot de passe sera demandé au prochain démarrage." });
+    });
     sc
 }

@@ -25,6 +25,7 @@ pub struct Shell {
     pub dock_rebuild: RefCell<Option<Rc<dyn Fn()>>>,
     pub settings: RefCell<Option<gtk::Window>>,
     pub night_child: RefCell<Option<std::process::Child>>,
+    pub idle_child: RefCell<Option<std::process::Child>>,
     pub widgets_refresh: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -114,6 +115,63 @@ impl Shell {
         }
     }
 
+    /// Taille du texte : pour le shell (dpi GTK) et pour les autres applis (gsettings).
+    pub fn apply_text_scale(&self) {
+        let pct = self.config.borrow().text_scale.clamp(80, 200);
+        if let Some(s) = gtk::Settings::default() {
+            s.set_gtk_xft_dpi((96 * 1024 * pct / 100) as i32);
+        }
+        let f = format!("{:.2}", pct as f64 / 100.0);
+        util::spawn_str(&["gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", &f]);
+    }
+
+    /// Mise en veille : écran éteint puis PC en veille après N minutes (0 = jamais).
+    pub fn apply_idle(&self) {
+        if let Some(mut c) = self.idle_child.borrow_mut().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let (scr, slp) = { let c = self.config.borrow(); (c.idle_screen, c.idle_sleep) };
+        let mut args: Vec<String> = vec!["-w".into()];
+        if scr > 0 {
+            args.extend(["timeout".into(), (scr * 60).to_string(), "wlopm --off '*'".into(), "resume".into(), "wlopm --on '*'".into()]);
+        }
+        if slp > 0 {
+            args.extend(["timeout".into(), (slp * 60).to_string(), "systemctl suspend".into()]);
+        }
+        args.extend(["before-sleep".into(), "[ -f /etc/claude-os/lock-at-login ] && claude-lock; true".into(), "after-resume".into(), "wlopm --on '*'".into()]);
+        if scr == 0 && slp == 0 {
+            return;
+        }
+        *self.idle_child.borrow_mut() = std::process::Command::new("swayidle").args(&args).spawn().ok();
+    }
+
+    /// Clavier et souris : fichiers labwc de l'utilisateur, puis rechargement de labwc.
+    pub fn apply_input(&self) {
+        let (kb, speed) = { let c = self.config.borrow(); (c.kb_layout.clone(), c.mouse_speed) };
+        let dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/labwc");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("environment"), format!("XKB_DEFAULT_LAYOUT={kb}\n"));
+        let rc = format!(
+            "<?xml version=\"1.0\"?>\n<labwc_config>\n  <libinput>\n    <device category=\"default\">\n      <pointerSpeed>{:.1}</pointerSpeed>\n    </device>\n  </libinput>\n</labwc_config>\n",
+            speed as f64 / 10.0
+        );
+        let _ = std::fs::write(dir.join("rc.xml"), rc);
+        util::spawn_str(&["labwc", "--reconfigure"]);
+    }
+
+    /// Lance les applis choisies dans « Applis au démarrage ».
+    pub fn launch_startup_apps(&self) {
+        let ids = self.config.borrow().startup_apps.clone();
+        if ids.is_empty() { return; }
+        let apps = dock::all_apps();
+        for id in ids {
+            if let Some(a) = dock::find_app(&apps, &id) {
+                util::spawn(&dock::app_cmdline(&a));
+            }
+        }
+    }
+
     pub fn toggle_menu(&self) {
         if let Some(m) = self.menu.borrow().as_ref() {
             m.toggle();
@@ -148,6 +206,7 @@ fn main() -> glib::ExitCode {
                 dock_rebuild: RefCell::new(None),
                 settings: RefCell::new(None),
                 night_child: RefCell::new(None),
+                idle_child: RefCell::new(None),
                 widgets_refresh: RefCell::new(None),
             });
             if let Some(display) = gdk::Display::default() {
@@ -155,12 +214,15 @@ fn main() -> glib::ExitCode {
             }
             sh.apply_theme();
             sh.apply_night();
+            sh.apply_text_scale();
+            sh.apply_idle();
             if sh.config.borrow().startup_sound && !std::env::var("CLAUDE_SHELL_NO_SOUND").is_ok() {
                 util::spawn_str(&["pw-play", "/usr/share/claude-os/startup.wav"]);
             }
             wallpaper::build(&sh);
             *sh.menu.borrow_mut() = Some(startmenu::StartMenu::new(&sh));
             dock::build(&sh);
+            sh.launch_startup_apps();
             *s2.borrow_mut() = Some(sh);
             // garde l'application en vie même sans fenêtre « normale »
             std::mem::forget(app.hold());

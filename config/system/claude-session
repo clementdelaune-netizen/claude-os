@@ -2,6 +2,6 @@
 # Lance la session Claude OS : attend que l'affichage soit prêt, puis labwc.
 for i in $(seq 1 50); do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep 0.2; done
 start=$(date +%s)
-labwc
+labwc -m
 # si labwc s'est arrêté tout de suite (affichage pas encore libre), on réessaie une fois
-[ $(( $(date +%s) - start )) -lt 8 ] && sleep 2 && exec labwc
+[ $(( $(date +%s) - start )) -lt 8 ] && sleep 2 && exec labwc -m

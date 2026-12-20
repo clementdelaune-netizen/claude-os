@@ -57,6 +57,7 @@ install -Dm755 "$HERE/packaging/chrome-setup/claude-chrome-setup" "$R/usr/bin/cl
 install -Dm755 "$HERE/packaging/chrome-setup/chrome-install" "$R/usr/libexec/claude-os/chrome-install"
 install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/etc/systemd/system/claude-chrome-setup.service"
 install -Dm644 "$HERE/packaging/chrome-setup/50-claude-chrome.rules" "$R/etc/polkit-1/rules.d/50-claude-chrome.rules"
+install -Dm644 "$HERE/config/system/50-claude-os.rules" "$R/etc/polkit-1/rules.d/50-claude-os.rules"
 install -Dm644 "$HERE/assets/logo.svg" "$R/usr/share/claude-os/logo.svg"
 install -Dm644 "$HERE/assets/wallpaper.png" "$R/usr/share/claude-os/wallpaper.png"
 install -Dm644 "$HERE/assets/startup.wav" "$R/usr/share/claude-os/startup.wav"

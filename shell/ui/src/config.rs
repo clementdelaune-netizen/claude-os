@@ -16,6 +16,13 @@ pub struct Config {
     pub dock_autohide: bool,
     pub sounds: bool,
     pub startup_sound: bool,
+    pub text_scale: u32,
+    pub idle_screen: u32,
+    pub idle_sleep: u32,
+    pub dock_size: String,
+    pub startup_apps: Vec<String>,
+    pub kb_layout: String,
+    pub mouse_speed: i32,
 }
 
 fn path() -> PathBuf {
@@ -27,7 +34,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: true, sounds: true, startup_sound: true };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0 };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -45,6 +52,13 @@ impl Config {
                         "dock_autohide" => c.dock_autohide = v.trim() == "1",
                         "sounds" => c.sounds = v.trim() == "1",
                         "startup_sound" => c.startup_sound = v.trim() == "1",
+                        "text_scale" => if let Ok(n) = v.trim().parse::<u32>() { c.text_scale = n.clamp(80, 200) },
+                        "idle_screen" => if let Ok(n) = v.trim().parse() { c.idle_screen = n },
+                        "idle_sleep" => if let Ok(n) = v.trim().parse() { c.idle_sleep = n },
+                        "dock_size" if ["petit", "moyen", "grand"].contains(&v.trim()) => c.dock_size = v.trim().into(),
+                        "startup_apps" => c.startup_apps = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+                        "kb_layout" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') => c.kb_layout = v.trim().into(),
+                        "mouse_speed" => if let Ok(n) = v.trim().parse::<i32>() { c.mouse_speed = n.clamp(-10, 10) },
                         _ => {}
                     }
                 }
@@ -74,6 +88,10 @@ impl Config {
             self.sounds as u8,
             self.startup_sound as u8
         );
+        s.push_str(&format!(
+            "text_scale={}\nidle_screen={}\nidle_sleep={}\ndock_size={}\nstartup_apps={}\nkb_layout={}\nmouse_speed={}\n",
+            self.text_scale, self.idle_screen, self.idle_sleep, self.dock_size, self.startup_apps.join(","), self.kb_layout, self.mouse_speed
+        ));
         if let Some(w) = &self.wallpaper {
             s.push_str(&format!("wallpaper={w}\n"));
         }

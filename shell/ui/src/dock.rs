@@ -125,7 +125,6 @@ pub fn build(sh: &ShellRef) {
     win.set_layer(Layer::Top);
     win.set_namespace(Some("claude-dock"));
     win.set_anchor(Edge::Bottom, true);
-    win.set_margin(Edge::Bottom, 8);
     win.set_exclusive_zone(68);
     win.add_css_class("dock-window");
 
@@ -168,7 +167,27 @@ pub fn build(sh: &ShellRef) {
     bar.append(&sep());
     bar.append(&tray::build(sh));
 
-    win.set_child(Some(&bar));
+    // masquage automatique : la barre glisse vers le bas, une fine bande en bas la fait revenir
+    let rev = gtk::Revealer::new();
+    rev.set_transition_type(gtk::RevealerTransitionType::SlideUp);
+    rev.set_transition_duration(180);
+    rev.set_child(Some(&bar));
+    rev.set_reveal_child(true);
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    outer.append(&rev);
+    let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    strip.set_size_request(420, 8);
+    outer.append(&strip);
+    win.set_child(Some(&outer));
+    let hovered = Rc::new(std::cell::Cell::new(false));
+    {
+        let motion = gtk::EventControllerMotion::new();
+        let (h, r) = (hovered.clone(), rev.clone());
+        motion.connect_enter(move |_, _, _| { h.set(true); r.set_reveal_child(true); });
+        let h = hovered.clone();
+        motion.connect_leave(move |_| h.set(false));
+        win.add_controller(motion);
+    }
     win.present();
 
     // fenêtres ouvertes
@@ -181,8 +200,12 @@ pub fn build(sh: &ShellRef) {
     let rebuild: Rc<dyn Fn()> = {
         let (pinned_box, running_box, windows, cmd_tx) = (pinned_box.clone(), running_box.clone(), windows.clone(), cmd_tx.clone());
         let shw = Rc::downgrade(sh);
+        let (winw, logo) = (win.downgrade(), logo.clone());
         Rc::new(move || {
             let Some(sh) = shw.upgrade() else { return };
+            let (isz, autohide) = { let c = sh.config.borrow(); (dock_icon_size(&c.dock_size), c.dock_autohide) };
+            logo.set_pixel_size(isz - 6);
+            if let Some(w) = winw.upgrade() { w.set_exclusive_zone(if autohide { 0 } else { isz + 32 }); }
             let pinned = sh.config.borrow().pinned.clone();
             let apps = all_apps();
             let wins = windows.borrow().clone();
@@ -198,7 +221,7 @@ pub fn build(sh: &ShellRef) {
                 let b = gtk::Button::new();
                 b.add_css_class("dock-item");
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                col.append(&icon_image(app.as_ref().and_then(|a| a.icon.as_deref()).or(Some(id)), 36));
+                col.append(&icon_image(app.as_ref().and_then(|a| a.icon.as_deref()).or(Some(id)), isz));
                 let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 dot.add_css_class("dot");
                 dot.set_halign(gtk::Align::Center);
@@ -249,7 +272,7 @@ pub fn build(sh: &ShellRef) {
                 b.add_css_class("dock-item");
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 let icon = app.and_then(|a| a.icon.clone()).unwrap_or_else(|| w.app_id.clone());
-                let img = icon_image(Some(&icon), 36);
+                let img = icon_image(Some(&icon), isz);
                 col.append(&img);
                 let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 dot.add_css_class("dot");
@@ -301,7 +324,17 @@ pub fn build(sh: &ShellRef) {
         };
         let mut last_sig = pinned_sig(&all_apps());
         let mut pending: Option<Vec<Window>> = None;
+        let (shw2, rev, bar, hovered) = (Rc::downgrade(sh), rev.clone(), bar.clone(), hovered.clone());
+        let mut idle_ticks = 0u32;
         glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+            let autohide = shw2.upgrade().map(|s| s.config.borrow().dock_autohide).unwrap_or(false);
+            if !autohide || hovered.get() || CONTEXT_OPEN.with(|c| c.get()) || popover_open(bar.upcast_ref()) {
+                idle_ticks = 0;
+                if !rev.reveals_child() { rev.set_reveal_child(true); }
+            } else {
+                idle_ticks += 1;
+                if idle_ticks == 6 { rev.set_reveal_child(false); }
+            }
             while let Ok(l) = up_rx.try_recv() {
                 pending = Some(l);
             }
@@ -328,6 +361,22 @@ pub fn build(sh: &ShellRef) {
             glib::ControlFlow::Continue
         });
     }
+}
+
+pub fn dock_icon_size(size: &str) -> i32 {
+    match size { "petit" => 28, "grand" => 46, _ => 36 }
+}
+
+/// Un menu de la barre (Wi-Fi, son, calendrier…) est-il ouvert ?
+fn popover_open(w: &gtk::Widget) -> bool {
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        if ch.downcast_ref::<gtk::Popover>().is_some_and(|p| p.is_visible()) || popover_open(&ch) {
+            return true;
+        }
+        c = ch.next_sibling();
+    }
+    false
 }
 
 fn sep() -> gtk::Separator {
