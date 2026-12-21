@@ -1,16 +1,16 @@
 ﻿# Verification et reparation de la cle Claude OS
 $files = @(
-  @('casper\filesystem.squashfs', '0599d49595290dfd48f23c5595d7ed5ac7041cc99bfc6f87fab16f16225e7382'),
-  @('casper\initrd', '33d87d2f0f6fc489dc1de164934ca95c95437cb3061c9d6373c6be297528778d'),
+  @('casper\filesystem.squashfs', 'c2688736937323cdbb5eba858b16c78cbadd5147b95c7f56ef46109824d67739'),
+  @('casper\initrd', 'f9ecca0f5d751449db069f6bcc86d3c7f6795a017ab42c8d4af44bc427fadcf0'),
   @('casper\vmlinuz', 'f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3'),
   @('EFI\boot\bootx64.efi', '4c89145e958cf592a6f16552eadf112ef2c1c525e2435c2761e6a99fa88188b3'),
   @('EFI\boot\grubx64.efi', 'dc505a15c1bd97878eede212a052a1bfb2f610176a5401a3679877c536fdcd62'),
   @('EFI\boot\mmx64.efi', '5f9fc41db3dfe3b581fc20cae696af82c5ca21e96071ec9c4c28ee4a15f989d8'),
   @('EFI\boot\bootia32.efi', '6f87d5dfe38b1753e5645599a9a9e9d9d464a9b442388eaa48e8826f61220590'),
-  @('boot\grub\grub.cfg', '15c2b03fdd31f167396b851471b6b9fd244651e6704cf744d8a1dc8d8832847b'),
+  @('boot\grub\grub.cfg', '8cfbd07a8b114b9fb116c24dad866b9e8734d7d0e8452ae4c02a6713b835670d'),
   @('boot\grub\fonts\unicode.pf2', '662eb86fc1ea89635e4bba8413590b79eb714ade5a2b5a5aa3dc5cf5f53a4463'),
-  @('.disk\info', '1e2b9bb02b2867df5239df1cd68439da6c476ad86c00f3d3d63b5221e7df4c01'),
-  @('casper\filesystem.size', '654a2254d6134019d068542908363f3582eeb487536e7ffc94e85884ba666c54')
+  @('.disk\info', 'd08181731d3b10e76642fd1d0874842fefd04b1f657f652449573872e56e94bf'),
+  @('casper\filesystem.size', '06223dc2d0cf070799e671f3f74cd44b5d23980f84b7dc65288804fd0a2e82f9')
 )
 function Say($t, $c = 'White') { Write-Host $t -ForegroundColor $c }
 
