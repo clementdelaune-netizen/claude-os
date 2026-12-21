@@ -58,6 +58,11 @@ install -Dm755 "$HERE/packaging/chrome-setup/chrome-install" "$R/usr/libexec/cla
 install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/etc/systemd/system/claude-chrome-setup.service"
 install -Dm644 "$HERE/packaging/chrome-setup/50-claude-chrome.rules" "$R/etc/polkit-1/rules.d/50-claude-chrome.rules"
 install -Dm644 "$HERE/config/system/50-claude-os.rules" "$R/etc/polkit-1/rules.d/50-claude-os.rules"
+# mises a jour automatiques de Claude OS
+install -Dm755 "$HERE/config/system/claude-update" "$R/usr/bin/claude-update"
+install -Dm644 "$HERE/config/system/claude-update.service" "$R/etc/systemd/system/claude-update.service"
+install -Dm644 "$HERE/config/system/claude-update.timer" "$R/etc/systemd/system/claude-update.timer"
+mkdir -p "$R/etc/claude-os"; cat "$HERE/VERSION" > "$R/etc/claude-os/version"
 install -Dm644 "$HERE/assets/logo.svg" "$R/usr/share/claude-os/logo.svg"
 install -Dm644 "$HERE/assets/wallpaper.png" "$R/usr/share/claude-os/wallpaper.png"
 install -Dm644 "$HERE/assets/startup.wav" "$R/usr/share/claude-os/startup.wav"
@@ -112,7 +117,7 @@ systemctl mask motd-news.timer >/dev/null 2>&1 || true
 usermod -aG video,render,input "$(id -un _greetd 2>/dev/null || echo greeter)" 2>/dev/null || true
 # demarrage plus rapide : pas d attente du reseau
 systemctl mask NetworkManager-wait-online.service systemd-networkd-wait-online.service >/dev/null 2>&1 || true
-systemctl enable ufw.service power-profiles-daemon.service >/dev/null 2>&1 || true
+systemctl enable ufw.service power-profiles-daemon.service claude-update.timer >/dev/null 2>&1 || true
 printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
 # réseau : NetworkManager gère tout
 mkdir -p /etc/NetworkManager/conf.d; printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-claude.conf

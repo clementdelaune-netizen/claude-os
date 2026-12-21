@@ -1,0 +1,9 @@
+[Unit]
+Description=Mises a jour de Claude OS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/claude-update
+Nice=10

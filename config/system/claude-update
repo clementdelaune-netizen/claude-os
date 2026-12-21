@@ -1,0 +1,41 @@
+#!/bin/sh
+# Mises a jour automatiques de Claude OS.
+# Lit latest.txt (ligne 1 : numero de version, ligne 2 : sha256 du paquet) sur le depot public
+# claude-os-updates, puis installe claude-os-update.tar.gz si la version est plus recente.
+set -u
+BASE="${CLAUDE_UPDATE_URL:-https://github.com/clementdelaune-netizen/claude-os-updates/releases/latest/download}"
+VERFILE=/etc/claude-os/version
+LOG=/var/log/claude-update.log
+
+# pas en mode essai (session live)
+grep -qw "boot=casper" /proc/cmdline && exit 0
+[ "$(id -u)" = 0 ] || { echo "a lancer en administrateur" >&2; exit 1; }
+
+CUR=$(cat "$VERFILE" 2>/dev/null || echo 1)
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+
+curl -fsSL --retry 2 --max-time 60 "$BASE/latest.txt" -o "$TMP/latest.txt" 2>/dev/null || exit 0
+NEW=$(sed -n 1p "$TMP/latest.txt" | tr -d '\r ')
+SUM=$(sed -n 2p "$TMP/latest.txt" | tr -d '\r ')
+case "$NEW" in ''|*[!0-9]*) exit 0 ;; esac
+case "$CUR" in ''|*[!0-9]*) CUR=1 ;; esac
+[ "$NEW" -gt "$CUR" ] || exit 0
+
+echo "$(date) : mise a jour $CUR -> $NEW" >> "$LOG"
+curl -fsSL --retry 3 --max-time 1800 "$BASE/claude-os-update.tar.gz" -o "$TMP/u.tgz" || { echo "  telechargement rate" >> "$LOG"; exit 0; }
+echo "$SUM  $TMP/u.tgz" | sha256sum -c --status || { echo "  paquet abime (sha256)" >> "$LOG"; exit 1; }
+mkdir "$TMP/x" && tar -xzf "$TMP/u.tgz" -C "$TMP/x" || exit 1
+[ -f "$TMP/x/install.sh" ] || exit 1
+if sh "$TMP/x/install.sh" "$TMP/x" >> "$LOG" 2>&1; then
+  mkdir -p /etc/claude-os && echo "$NEW" > "$VERFILE"
+  echo "  OK" >> "$LOG"
+  MSG=$(cat "$TMP/x/notes.txt" 2>/dev/null || echo "Les nouveautes seront visibles au prochain demarrage.")
+  for d in /run/user/*; do
+    uid=${d##*/}; [ "$uid" -ge 1000 ] 2>/dev/null || continue
+    u=$(id -nu "$uid" 2>/dev/null) || continue
+    runuser -u "$u" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" notify-send -a "Claude OS" -i system-software-update "Claude OS a été mis à jour" "$MSG" 2>/dev/null || true
+  done
+else
+  echo "  ECHEC de l installation" >> "$LOG"; exit 1
+fi

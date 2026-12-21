@@ -917,7 +917,9 @@ fn security_page() -> gtk::ScrolledWindow {
 
 fn updates_page() -> gtk::ScrolledWindow {
     let (sc, v) = page("Mises à jour");
-    note(&v, "Les mises à jour de sécurité s'installent toutes seules chaque jour.");
+    note(&v, "Les mises à jour de sécurité et celles de Claude OS s'installent toutes seules. Un message te prévient quand Claude OS a été mis à jour.");
+    let ver = std::fs::read_to_string("/etc/claude-os/version").map(|s| s.trim().to_string()).unwrap_or_else(|_| "1".into());
+    note(&v, &format!("Version de Claude OS : {ver}"));
     let status = gtk::Label::new(None);
     status.set_xalign(0.0);
     status.add_css_class("title-3");
@@ -941,7 +943,7 @@ fn updates_page() -> gtk::ScrolledWindow {
         b.set_sensitive(false);
         spinner.start();
         let (b2, sp2, show2) = (b.clone(), spinner.clone(), show.clone());
-        run_root("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold upgrade".into(), move |ok| {
+        run_root("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold upgrade; r=$?; claude-update; exit $r".into(), move |ok| {
             b2.set_sensitive(true);
             sp2.stop();
             if ok { show2(count()); } else if let Some(l) = b2.parent().and_then(|p| p.prev_sibling()).and_downcast::<gtk::Label>() { l.set_text("Ça n'a pas marché (internet ? mot de passe ?)."); }

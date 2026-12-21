@@ -1,0 +1,10 @@
+[Unit]
+Description=Cherche les mises a jour de Claude OS
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
