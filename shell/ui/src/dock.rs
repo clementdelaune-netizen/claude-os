@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use claude_core::apps::{exec_cmdline, App};
 use gtk::prelude::*;
 use gtk::glib;
-use gtk4_layer_shell::{Edge, Layer, LayerShell};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::toplevels::{self, Cmd, Window};
 use crate::{tray, util, ShellRef};
@@ -127,6 +127,8 @@ pub fn build(sh: &ShellRef) {
     win.set_anchor(Edge::Bottom, true);
     win.set_exclusive_zone(68);
     win.add_css_class("dock-window");
+    // la barre peut recevoir le clavier quand on clique dessus (mot de passe Wi-Fi, etc.)
+    win.set_keyboard_mode(KeyboardMode::OnDemand);
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dock");

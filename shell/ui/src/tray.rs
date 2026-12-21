@@ -12,7 +12,7 @@ pub fn build(sh: &ShellRef) -> gtk::Box {
     b.add_css_class("tray");
     b.append(&clipboard_button(sh));
     b.append(&notif_button());
-    if let Some(bat) = battery_widget() { b.append(&bat); }
+    if let Some(bat) = battery_widget(sh) { b.append(&bat); }
     b.append(&wifi_button());
     b.append(&volume_button());
     b.append(&clock_button());
@@ -348,8 +348,11 @@ fn clock_button() -> gtk::MenuButton {
 }
 
 /// Batterie (seulement s'il y en a une) : icône + pourcentage, mis à jour toutes les 30 s.
-fn battery_widget() -> Option<gtk::Box> {
+/// Cachée par défaut : beaucoup de mini PC annoncent une fausse batterie.
+fn battery_widget(sh: &ShellRef) -> Option<gtk::Box> {
     let first = claude_core::battery::read()?;
+    let shw = std::rc::Rc::downgrade(sh);
+    let show = move || shw.upgrade().map(|s| s.config.borrow().show_battery).unwrap_or(false);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     b.add_css_class("tray-item");
     let img = gtk::Image::from_icon_name(&claude_core::battery::icon(&first));
@@ -359,7 +362,14 @@ fn battery_widget() -> Option<gtk::Box> {
     b.append(&img);
     b.append(&l);
     b.set_tooltip_text(Some("Batterie"));
-    glib::timeout_add_seconds_local(30, move || {
+    b.set_visible(show());
+    let bw = b.clone();
+    let mut ticks = 0u32;
+    glib::timeout_add_seconds_local(1, move || {
+        let vis = show();
+        if bw.is_visible() != vis { bw.set_visible(vis); }
+        ticks += 1;
+        if ticks % 30 != 0 { return glib::ControlFlow::Continue; }
         if let Some(bt) = claude_core::battery::read() {
             img.set_icon_name(Some(&claude_core::battery::icon(&bt)));
             l.set_text(&format!("{} %{}", bt.percent, if bt.charging { " ⚡" } else { "" }));

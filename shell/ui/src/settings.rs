@@ -484,6 +484,15 @@ fn display_page(sh: &ShellRef) -> gtk::ScrolledWindow {
         sh2.apply_text_scale();
     });
     v.append(&row("Taille du texte", Some("Pour toutes les applis (certaines au prochain lancement)."), &dd));
+    if claude_core::battery::read().is_some() {
+        let sw = gtk::Switch::new();
+        sw.set_active(sh.config.borrow().show_battery);
+        let sh2 = sh.clone();
+        sw.connect_active_notify(move |s| {
+            let mut c = sh2.config.borrow_mut(); c.show_battery = s.is_active(); c.save();
+        });
+        v.append(&row("Afficher la batterie", Some("Pour un PC portable. Sur un mini PC branché au secteur, laisse-la cachée."), &sw));
+    }
     // luminosité (écrans avec rétroéclairage réglable)
     let bright = util::output(&["brightnessctl", "-m", "-c", "backlight"])
         .and_then(|o| o.split(',').nth(3).map(|p| p.trim().trim_end_matches('%').to_string()))

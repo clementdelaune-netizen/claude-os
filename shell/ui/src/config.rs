@@ -14,6 +14,7 @@ pub struct Config {
     pub accent: String,
     pub desktop_icons: bool,
     pub dock_autohide: bool,
+    pub show_battery: bool,
     pub sounds: bool,
     pub startup_sound: bool,
     pub text_scale: u32,
@@ -44,7 +45,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new(), dock_top: false, corner: 14, transparency: false, font: "Inter".into(), cursor_theme: "Adwaita".into(), cursor_size: 24, notif_sound: "message".into(), anim_wallpaper: false, welcomed: false };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new(), dock_top: false, corner: 14, transparency: false, font: "Inter".into(), cursor_theme: "Adwaita".into(), cursor_size: 24, notif_sound: "message".into(), anim_wallpaper: false, welcomed: false, show_battery: false };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -78,6 +79,7 @@ impl Config {
                         "notif_sound" if !v.trim().is_empty() && v.trim().chars().all(|ch| ch.is_ascii_alphanumeric() || " -_".contains(ch)) => c.notif_sound = v.trim().into(),
                         "anim_wallpaper" => c.anim_wallpaper = v.trim() == "1",
                         "welcomed" => c.welcomed = v.trim() == "1",
+                        "show_battery" => c.show_battery = v.trim() == "1",
                         "mouse_speed" => if let Ok(n) = v.trim().parse::<i32>() { c.mouse_speed = n.clamp(-10, 10) },
                         _ => {}
                     }
@@ -113,6 +115,7 @@ impl Config {
             self.text_scale, self.idle_screen, self.idle_sleep, self.dock_size, self.startup_apps.join(","), self.kb_layout, self.mouse_speed
         ));
         s.push_str(&format!("recent={}\n", self.recent.join(",")));
+        s.push_str(&format!("show_battery={}\n", self.show_battery as u8));
         s.push_str(&format!(
             "dock_top={}\ncorner={}\ntransparency={}\nfont={}\ncursor_theme={}\ncursor_size={}\nnotif_sound={}\nanim_wallpaper={}\nwelcomed={}\n",
             self.dock_top as u8, self.corner, self.transparency as u8, self.font, self.cursor_theme, self.cursor_size, self.notif_sound, self.anim_wallpaper as u8, self.welcomed as u8
