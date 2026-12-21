@@ -1,9 +1,9 @@
 #!/bin/sh
 # Mises a jour automatiques de Claude OS.
 # Lit latest.txt (ligne 1 : numero de version, ligne 2 : sha256 du paquet) sur le depot public
-# claude-os-updates, puis installe claude-os-update.tar.gz si la version est plus recente.
+# claude-os (releases), puis installe claude-os-update.tar.gz si la version est plus recente.
 set -u
-BASE="${CLAUDE_UPDATE_URL:-https://github.com/clementdelaune-netizen/claude-os-updates/releases/latest/download}"
+BASE="${CLAUDE_UPDATE_URL:-https://github.com/clementdelaune-netizen/claude-os/releases/latest/download}"
 VERFILE=/etc/claude-os/version
 LOG=/var/log/claude-update.log
 
