@@ -1,8 +1,49 @@
 #!/bin/sh
-# Verrouillage de l'écran Claude OS
-exec swaylock -f -i /usr/share/claude-os/wallpaper.png -s fill \
-  --inside-color 1e1e24cc --ring-color e2875fff --key-hl-color f2a07bff \
-  --inside-ver-color 1e1e24cc --ring-ver-color f2a07bff \
-  --inside-wrong-color 1e1e24cc --ring-wrong-color e01b24ff \
-  --text-color f2f0edff --text-ver-color f2f0edff --text-wrong-color f2f0edff \
-  --line-color 00000000 --separator-color 00000000 --indicator-radius 80 --indicator-idle-visible
+# Écran de connexion / verrouillage Claude OS (style Windows) : heure, date, photo ou initiale, nom,
+# mot de passe, boutons Éteindre / Redémarrer, fond d'écran flouté.
+C="${XDG_CACHE_HOME:-$HOME/.cache}/claude-os"; mkdir -p "$C"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/claude-shell/config"
+WP=$(sed -n 's/^wallpaper=//p' "$CONF" 2>/dev/null | head -1)
+[ -f "$WP" ] || WP=/usr/share/claude-os/wallpaper.png
+NAME=$(getent passwd "$(id -un)" | cut -d: -f5 | cut -d, -f1); [ -n "$NAME" ] || NAME=$(id -un)
+# fond flouté + initiale (recalculés seulement si le fond d'écran ou le nom change)
+python3 - "$WP" "$C" "$NAME" <<'PY' 2>/dev/null
+import sys, os, hashlib
+from PIL import Image, ImageFilter, ImageDraw, ImageFont, ImageEnhance
+wp, c, name = sys.argv[1:4]
+key = hashlib.sha1(f"{wp}{os.path.getmtime(wp)}".encode()).hexdigest()
+stamp = os.path.join(c, "lock-bg.key")
+if not (os.path.exists(stamp) and open(stamp).read() == key):
+    try:
+        im = Image.open(wp).convert("RGB")
+    except Exception:  # fond d'écran SVG : on prend le fond par défaut
+        im = Image.open("/usr/share/claude-os/wallpaper.png").convert("RGB")
+    im.thumbnail((1280, 1280))
+    im = im.filter(ImageFilter.GaussianBlur(28))
+    im = ImageEnhance.Brightness(im).enhance(0.72)
+    im.save(os.path.join(c, "lock-bg.jpg"), quality=88)
+    open(stamp, "w").write(key)
+# initiale dans un rond (utilisée si aucune photo de profil n'est choisie)
+s = 224; a = Image.new("RGBA", (s, s), (0, 0, 0, 0)); d = ImageDraw.Draw(a)
+d.ellipse((0, 0, s - 1, s - 1), fill=(226, 135, 95, 255))
+letter = (name.strip()[:1] or "?").upper()
+try:
+    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 110)
+except Exception:
+    f = ImageFont.load_default()
+b = d.textbbox((0, 0), letter, font=f)
+d.text(((s - (b[2] - b[0])) / 2 - b[0], (s - (b[3] - b[1])) / 2 - b[1]), letter, font=f, fill="white")
+a.save(os.path.join(c, "avatar-initiale.png"))
+PY
+# pas de photo de profil : on donne l'initiale à AccountsService (le module "userinfo" l'affiche)
+U=$(id -u)
+if [ -f "$C/avatar-initiale.png" ] && [ ! -e "/var/lib/AccountsService/icons/$(id -un)" ]; then
+  busctl call org.freedesktop.Accounts "/org/freedesktop/Accounts/User$U" org.freedesktop.Accounts.User SetIconFile s "$C/avatar-initiale.png" >/dev/null 2>&1
+fi
+CSS="$C/lock.css"
+cat /usr/share/claude-os/gtklock/style.css > "$CSS"
+[ -f "$C/lock-bg.jpg" ] && printf 'window { background-image: url("%s"); }\n' "$C/lock-bg.jpg" >> "$CSS"
+if ! command -v gtklock >/dev/null; then  # secours : ancien écran
+  exec swaylock -f -i "$WP" -s fill --indicator-idle-visible --ring-color e2875fff --key-hl-color f2a07bff --inside-color 1e1e24cc
+fi
+exec gtklock -d -c /usr/share/claude-os/gtklock/config.ini -s "$CSS" "$@"

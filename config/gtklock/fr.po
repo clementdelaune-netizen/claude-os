@@ -1,0 +1,14 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Caps Lock is on"
+msgstr "Verr. Maj est activé"
+
+msgid "Login failed"
+msgstr "Mot de passe incorrect"
+
+msgid "Password:"
+msgstr "Mot de passe :"
+
+msgid "Unlock"
+msgstr "Se connecter"

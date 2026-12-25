@@ -86,6 +86,9 @@ greetd
 foot
 mako-notifier
 swaylock
+gtklock
+gtklock-userinfo-module
+gtklock-powerbar-module
 grim
 libnotify-bin
 xdg-desktop-portal-wlr

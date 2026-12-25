@@ -5,3 +5,11 @@ polkit.addRule(function(action, subject) {
         return polkit.Result.YES;
     }
 });
+// Wi-Fi : l'utilisateur de la session se connecte aux réseaux sans fenêtre de mot de passe administrateur.
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 &&
+        subject.active && subject.local &&
+        (subject.isInGroup("sudo") || subject.isInGroup("netdev"))) {
+        return polkit.Result.YES;
+    }
+});

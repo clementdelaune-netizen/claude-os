@@ -1,0 +1,11 @@
+MISE A JOUR DE CLAUDE OS PAR CLE USB
+====================================
+1. Sur un autre ordinateur : copie les 3 fichiers (maj.sh, claude-os-update.tar.gz, latest.txt)
+   directement sur la cle USB (pas dans un dossier).
+2. Branche la cle sur le mini PC Claude OS, ouvre le Terminal (icone noire dans la barre).
+3. Tape :   sudo mount /dev/sda1 /mnt      puis Entree, puis ton mot de passe (rien ne s'affiche, c'est normal).
+   (si ca dit "n'existe pas" : tape   sudo mount /dev/sda /mnt )
+4. Tape :   sudo sh /mnt/maj.sh            puis Entree.
+5. Le script installe la mise a jour, puis te demande le nom et le mot de passe du Wi-Fi.
+6. A la fin, tape :   sudo umount /mnt      puis redemarre le PC.
+Le fichier diagnostic-wifi.txt ecrit sur la cle est a envoyer a Claude si le Wi-Fi ne marche pas.

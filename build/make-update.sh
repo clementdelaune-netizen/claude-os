@@ -20,16 +20,24 @@ cp -r "$HERE/config/labwc-theme/Claude" "$F/usr/share/themes/"
 cp "$HERE"/assets/wallpapers/*.svg "$F/usr/share/claude-os/wallpapers/"
 install -Dm644 "$HERE/assets/logo.svg" "$F/usr/share/claude-os/logo.svg"
 install -Dm644 "$HERE/config/system/gtkgreet.css" "$F/etc/greetd/gtkgreet.css"
+install -Dm644 "$HERE/config/system/90-claude-wifi.conf" "$F/etc/NetworkManager/conf.d/90-claude-wifi.conf"
+install -Dm644 "$HERE/config/system/rustyfiles.desktop" "$F/usr/local/share/applications/rustyfiles.desktop"
+for f in config.ini style.css layout.ui; do install -Dm644 "$HERE/config/gtklock/$f" "$F/usr/share/claude-os/gtklock/$f"; done
+mkdir -p "$F/usr/share/locale/fr/LC_MESSAGES"; python3 "$HERE/build/po2mo.py" "$HERE/config/gtklock/fr.po" "$F/usr/share/locale/fr/LC_MESSAGES/gtklock.mo"
+# paquets .deb à installer (dossier out/update-debs, optionnel)
+if ls "$HERE"/out/update-debs/*.deb >/dev/null 2>&1; then mkdir -p "$S/debs"; cp "$HERE"/out/update-debs/*.deb "$S/debs/"; fi
 printf '%s\n' "$NOTES" > "$S/notes.txt"
 cat > "$S/install.sh" <<'INS'
 #!/bin/sh
 # installe les fichiers de la mise a jour ($1 = dossier extrait)
 set -e
-cp -a "$1/files/." /
+if ls "$1"/debs/*.deb >/dev/null 2>&1; then dpkg -i "$1"/debs/*.deb || echo "attention : paquets .deb pas installes"; fi
+cp -a --remove-destination "$1/files/." /
 systemctl daemon-reload || true
+systemctl reload NetworkManager >/dev/null 2>&1 || true
 systemctl enable claude-update.timer >/dev/null 2>&1 || true
 INS
 mkdir -p "$O"
-tar -C "$S" -czf "$O/claude-os-update.tar.gz" files install.sh notes.txt
+tar -C "$S" -czf "$O/claude-os-update.tar.gz" files install.sh notes.txt $(cd "$S" && ls -d debs 2>/dev/null)
 printf '%s\n%s\n' "$VER" "$(sha256sum "$O/claude-os-update.tar.gz" | cut -d' ' -f1)" > "$O/latest.txt"
 echo "mise a jour $VER prete :"; ls -la "$O"

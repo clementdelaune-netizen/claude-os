@@ -183,12 +183,22 @@ fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>, a
             let (status, pop) = (status.clone(), pop.clone());
             util::run_async(
                 move || {
-                    let mut args = vec!["nmcli", "dev", "wifi", "connect", ssid2.as_str()];
+                    // on repart d'un profil propre (un ancien essai raté peut garder un mauvais mot de passe)
+                    let _ = std::process::Command::new("nmcli").args(["connection", "delete", "id", ssid2.as_str()]).output();
+                    let mut args = vec!["nmcli", "--wait", "45", "dev", "wifi", "connect", ssid2.as_str()];
                     if !pass.is_empty() { args.push("password"); args.push(pass.as_str()); }
-                    std::process::Command::new(args[0]).args(&args[1..]).output().map(|o| o.status.success()).unwrap_or(false)
+                    match std::process::Command::new(args[0]).args(&args[1..]).output() {
+                        Ok(o) if o.status.success() => Ok(()),
+                        Ok(o) => {
+                            let _ = std::process::Command::new("nmcli").args(["connection", "delete", "id", ssid2.as_str()]).output();
+                            Err(wifi_error(&format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout))))
+                        }
+                        Err(_) => Err("NetworkManager ne répond pas.".to_string()),
+                    }
                 },
-                move |ok| {
-                    if ok { status.set_text("Connecté."); if let Some(p) = &pop { p.popdown(); } again(); } else { status.set_text("Échec de la connexion. Vérifie le mot de passe."); }
+                move |r: Result<(), String>| match r {
+                    Ok(()) => { status.set_text("Connecté."); if let Some(p) = &pop { p.popdown(); } again(); }
+                    Err(e) => status.set_text(&e),
                 },
             );
         })
@@ -206,6 +216,24 @@ fn net_row(n: &wifi::Network, status: &gtk::Label, pop: &Option<gtk::Popover>, a
     }
     pw.connect_activate(move |_| connect());
     col
+}
+
+/// Message clair à partir de l'erreur de nmcli.
+fn wifi_error(raw: &str) -> String {
+    let r = raw.to_lowercase();
+    let why = if r.contains("secrets were required") || r.contains("802-11-wireless-security.psk") || r.contains("invalid") && r.contains("password") {
+        "la box a refusé le mot de passe (vérifie majuscules et chiffres)"
+    } else if r.contains("not authorized") || r.contains("insufficient privileges") {
+        "autorisation refusée"
+    } else if r.contains("timeout") || r.contains("timed out") {
+        "la box ne répond pas (rapproche le PC ou réessaie)"
+    } else if r.contains("no network with ssid") {
+        "réseau introuvable, réessaie dans quelques secondes"
+    } else {
+        ""
+    };
+    let detail = raw.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("").trim_start_matches("Error: ").to_string();
+    if why.is_empty() { format!("Échec de la connexion : {detail}") } else { format!("Échec : {why}.\n({detail})") }
 }
 
 fn vol_icon(v: Option<(u8, bool)>) -> &'static str {
