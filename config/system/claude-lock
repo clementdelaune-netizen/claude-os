@@ -5,4 +5,4 @@ exec swaylock -f -i /usr/share/claude-os/wallpaper.png -s fill \
   --inside-ver-color 1e1e24cc --ring-ver-color f2a07bff \
   --inside-wrong-color 1e1e24cc --ring-wrong-color e01b24ff \
   --text-color f2f0edff --text-ver-color f2f0edff --text-wrong-color f2f0edff \
-  --line-color 00000000 --separator-color 00000000 --indicator-radius 80
+  --line-color 00000000 --separator-color 00000000 --indicator-radius 80 --indicator-idle-visible
