@@ -1,3 +1,4 @@
 .guard { padding: 28px; }
 .danger-icon { color: #e01b24; }
 .danger-title { color: #e01b24; font-size: 20px; font-weight: 800; }
+.guard-window { background-color: #2a2a2e; border: 2px solid #e01b24; border-radius: 14px; }

@@ -1,7 +1,9 @@
 #!/bin/sh
 # Session live : si on a choisi « Installer Claude OS » au démarrage, ouvre l'installateur.
 grep -q "boot=casper" /proc/cmdline || exit 0
-sleep 3
+# attendre que le bureau (barre, fond) soit affiche : sinon il prendrait le clavier a la fenetre
+i=0; while [ $i -lt 30 ] && ! pgrep -x claude-shell >/dev/null; do sleep 1; i=$((i+1)); done
+sleep 10
 if grep -q "claude-install" /proc/cmdline; then
   exec claude-install
 fi

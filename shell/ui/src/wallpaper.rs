@@ -24,7 +24,22 @@ pub fn build(sh: &ShellRef) {
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&pic));
     win.set_child(Some(&overlay));
-    win.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::OnDemand);
+    // le bureau ne prend le clavier que si le widget Notes est affiché
+    // (sinon il volerait le clavier aux fenêtres ouvertes avant lui, ex. l'installateur)
+    {
+        let shw = std::rc::Rc::downgrade(sh);
+        let w = win.clone();
+        let mut last: Option<bool> = None;
+        let mut apply = move || {
+            let want = shw.upgrade().map(|s| s.config.borrow().widgets.iter().any(|x| x == "notes")).unwrap_or(false);
+            if last != Some(want) {
+                last = Some(want);
+                w.set_keyboard_mode(if want { gtk4_layer_shell::KeyboardMode::OnDemand } else { gtk4_layer_shell::KeyboardMode::None });
+            }
+        };
+        apply();
+        gtk::glib::timeout_add_seconds_local(1, move || { apply(); gtk::glib::ControlFlow::Continue });
+    }
     *sh.wallpaper_pic.borrow_mut() = Some(pic.clone());
     animation(sh, &overlay);
     crate::widgets::build(sh, &overlay);

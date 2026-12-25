@@ -2,3 +2,4 @@
 target/
 out/
 work/
+tools/correctif/*.squashfs

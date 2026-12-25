@@ -9,6 +9,15 @@ pub fn run() -> glib::ExitCode {
         css.load_from_string(include_str!("../style/guard.css"));
         gtk::style_context_add_provider_for_display(&gtk::gdk::Display::default().unwrap(), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         let win = gtk::ApplicationWindow::builder().application(app).title("Installer Claude OS").default_width(560).resizable(false).build();
+        // fenêtre « au premier plan » qui prend forcément le clavier (sinon la barre ou le bureau peuvent le garder)
+        {
+            use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
+            win.init_layer_shell();
+            win.set_layer(Layer::Overlay);
+            win.set_namespace(Some("claude-install-guard"));
+            win.set_keyboard_mode(KeyboardMode::Exclusive);
+            win.add_css_class("guard-window");
+        }
         let v = gtk::Box::new(gtk::Orientation::Vertical, 14);
         v.add_css_class("guard");
         let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
@@ -49,6 +58,7 @@ pub fn run() -> glib::ExitCode {
         }
         { let go = go.clone(); entry.connect_activate(move |_| { if go.is_sensitive() { go.emit_clicked(); } }); }
         win.present();
+        entry.grab_focus();
     });
     app.run_with_args::<&str>(&[])
 }
