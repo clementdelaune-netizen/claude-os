@@ -3,7 +3,8 @@
 # Lit latest.txt (ligne 1 : numero de version, ligne 2 : sha256 du paquet) sur le depot public
 # claude-os (releases), puis installe claude-os-update.tar.gz si la version est plus recente.
 set -u
-BASE="${CLAUDE_UPDATE_URL:-https://github.com/clementdelaune-netizen/claude-os/releases/latest/download}"
+# les mises a jour sont rangees dans le dossier updates/ du depot (secours : les releases)
+BASES="${CLAUDE_UPDATE_URL:-https://raw.githubusercontent.com/clementdelaune-netizen/claude-os/main/updates https://github.com/clementdelaune-netizen/claude-os/releases/latest/download}"
 VERFILE=/etc/claude-os/version
 LOG=/var/log/claude-update.log
 
@@ -15,7 +16,11 @@ CUR=$(cat "$VERFILE" 2>/dev/null || echo 1)
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-curl -fsSL --retry 2 --max-time 60 "$BASE/latest.txt" -o "$TMP/latest.txt" 2>/dev/null || exit 0
+BASE=""
+for b in $BASES; do
+  if curl -fsSL --retry 2 --max-time 60 "$b/latest.txt" -o "$TMP/latest.txt" 2>/dev/null; then BASE="$b"; break; fi
+done
+[ -n "$BASE" ] || exit 0
 NEW=$(sed -n 1p "$TMP/latest.txt" | tr -d '\r ')
 SUM=$(sed -n 2p "$TMP/latest.txt" | tr -d '\r ')
 case "$NEW" in ''|*[!0-9]*) exit 0 ;; esac
