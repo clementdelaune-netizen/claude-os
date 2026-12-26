@@ -9,7 +9,7 @@ VER=$(cat "$HERE/VERSION")
 O="$HERE/out/update"; S=$(mktemp -d); F="$S/files"
 trap 'rm -rf "$S"' EXIT
 install -Dm755 "$BIN" "$F/usr/bin/claude-shell"
-for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session claude-greeter claude-update claude-capture; do install -Dm755 "$HERE/config/system/$f" "$F/usr/bin/$f"; done
+for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session claude-greeter claude-update claude-capture claude-install-deb; do install -Dm755 "$HERE/config/system/$f" "$F/usr/bin/$f"; done
 install -Dm644 "$HERE/config/system/claude-update.service" "$F/etc/systemd/system/claude-update.service"
 install -Dm644 "$HERE/config/system/claude-update.timer" "$F/etc/systemd/system/claude-update.timer"
 install -Dm644 "$HERE/config/system/50-claude-os.rules" "$F/etc/polkit-1/rules.d/50-claude-os.rules"
@@ -23,6 +23,8 @@ install -Dm644 "$HERE/config/system/gtkgreet.css" "$F/etc/greetd/gtkgreet.css"
 install -Dm644 "$HERE/config/system/90-claude-wifi.conf" "$F/etc/NetworkManager/conf.d/90-claude-wifi.conf"
 install -Dm644 "$HERE/config/system/rustyfiles.desktop" "$F/usr/local/share/applications/rustyfiles.desktop"
 install -Dm644 "$HERE/config/system/claude-capture.desktop" "$F/usr/local/share/applications/claude-capture.desktop"
+install -Dm644 "$HERE/config/system/claude-install-deb.desktop" "$F/usr/local/share/applications/claude-install-deb.desktop"
+install -Dm644 "$HERE/config/system/mimeapps.list" "$F/etc/xdg/mimeapps.list"
 for f in config.ini style.css layout.ui; do install -Dm644 "$HERE/config/gtklock/$f" "$F/usr/share/claude-os/gtklock/$f"; done
 mkdir -p "$F/usr/share/locale/fr/LC_MESSAGES"; python3 "$HERE/build/po2mo.py" "$HERE/config/gtklock/fr.po" "$F/usr/share/locale/fr/LC_MESSAGES/gtklock.mo"
 # paquets .deb à installer (dossier out/update-debs, optionnel)
@@ -36,6 +38,7 @@ if ls "$1"/debs/*.deb >/dev/null 2>&1; then dpkg -i "$1"/debs/*.deb || echo "att
 cp -a --remove-destination "$1/files/." /
 systemctl daemon-reload || true
 systemctl reload NetworkManager >/dev/null 2>&1 || true
+update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
 systemctl enable claude-update.timer >/dev/null 2>&1 || true
 INS
 mkdir -p "$O"

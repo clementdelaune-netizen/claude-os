@@ -177,24 +177,79 @@ pub fn build(sh: &ShellRef) {
     rev.set_reveal_child(true);
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let strip_top = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    strip_top.set_size_request(420, 8);
+    strip_top.set_size_request(-1, 0);
     strip_top.set_visible(false);
     outer.append(&strip_top);
     outer.append(&rev);
     let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    strip.set_size_request(420, 8);
+    // bande de 2 pixels tout en bas : la barre revient seulement quand la souris touche le bord
+    strip.set_size_request(-1, 0);
     outer.append(&strip);
     win.set_child(Some(&outer));
     let hovered = Rc::new(std::cell::Cell::new(false));
+    // moment où la barre est réapparue (elle reste au moins un instant, même si la souris ne bouge plus)
+    let shown_at = Rc::new(std::cell::Cell::new(std::time::Instant::now()));
     {
         let motion = gtk::EventControllerMotion::new();
-        let (h, r) = (hovered.clone(), rev.clone());
-        motion.connect_enter(move |_, _, _| { h.set(true); r.set_reveal_child(true); });
+        let h = hovered.clone();
+        motion.connect_enter(move |_, _, _| h.set(true));
         let h = hovered.clone();
         motion.connect_leave(move |_| h.set(false));
         win.add_controller(motion);
     }
     win.present();
+
+    // barre cachée : la fenêtre de la barre disparaît, et une bande de 2 pixels tout au bord de l'écran
+    // (fenêtre à part, invisible) la fait revenir quand la souris la touche
+    let trigger = gtk::Window::new();
+    trigger.set_application(Some(&sh.app));
+    trigger.init_layer_shell();
+    trigger.set_layer(Layer::Top);
+    trigger.set_namespace(Some("claude-dock-trigger"));
+    trigger.set_anchor(Edge::Left, true);
+    trigger.set_anchor(Edge::Right, true);
+    trigger.set_anchor(Edge::Bottom, true);
+    trigger.set_exclusive_zone(-1);
+    trigger.set_keyboard_mode(KeyboardMode::None);
+    trigger.add_css_class("dock-trigger");
+    trigger.set_default_size(10, 2);
+    let tbox = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tbox.set_size_request(-1, 2);
+    trigger.set_child(Some(&tbox));
+    {
+        let motion = gtk::EventControllerMotion::new();
+        let inside = Rc::new(std::cell::Cell::new(false));
+        let (i, r, w, t, sa) = (inside.clone(), rev.clone(), win.clone(), trigger.clone(), shown_at.clone());
+        motion.connect_enter(move |_, _, _| {
+            if std::env::var_os("CLAUDE_DEBUG").is_some() { eprintln!("enter trigger"); }
+            i.set(true);
+            // petite attente : la barre ne surgit pas quand la souris ne fait que passer
+            let (i, r, w, t, sa) = (i.clone(), r.clone(), w.clone(), t.clone(), sa.clone());
+            glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                if !i.get() { return; }
+                sa.set(std::time::Instant::now());
+                let _ = &t;
+                w.set_visible(true);
+                r.set_reveal_child(true);
+            });
+        });
+        motion.connect_leave(move |_| inside.set(false));
+        trigger.add_controller(motion);
+    }
+    // la bande reste toujours là (la cacher puis la remontrer lui fait perdre la souris)
+    trigger.present();
+    {
+        let (w, t, shw) = (win.clone(), trigger.clone(), Rc::downgrade(sh));
+        rev.connect_child_revealed_notify(move |r| {
+            if !r.is_child_revealed() && !r.reveals_child() {
+                let top = shw.upgrade().map(|s| s.config.borrow().dock_top).unwrap_or(false);
+                t.set_anchor(Edge::Top, top);
+                t.set_anchor(Edge::Bottom, !top);
+                w.set_visible(false);
+                if std::env::var_os("CLAUDE_DEBUG").is_some() { let t2 = t.clone(); glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || eprintln!("trigger {}x{} mapped={}", t2.width(), t2.height(), t2.is_mapped())); }
+            }
+        });
+    }
 
     // fenêtres ouvertes
     let (up_tx, up_rx) = mpsc::channel::<Vec<Window>>();
@@ -342,14 +397,16 @@ pub fn build(sh: &ShellRef) {
         let mut last_sig = pinned_sig(&all_apps());
         let mut pending: Option<Vec<Window>> = None;
         let (shw2, rev, bar, hovered) = (Rc::downgrade(sh), rev.clone(), bar.clone(), hovered.clone());
+        let (shown_at, win2, trigger2) = (shown_at.clone(), win.clone(), trigger.clone());
         let mut idle_ticks = 0u32;
         glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
             let (always, smart) = shw2.upgrade().map(|s| { let c = s.config.borrow(); (c.dock_autohide, c.dock_smart) }).unwrap_or((false, false));
             // mode « intelligent » : la barre se cache seulement si une fenêtre agrandie (ou plein écran) est affichée
             let autohide = always || (smart && windows.borrow().iter().any(|w| !w.minimized && (w.maximized || w.fullscreen)));
-            if !autohide || hovered.get() || CONTEXT_OPEN.with(|c| c.get()) || popover_open(bar.upcast_ref()) {
+            let just_shown = shown_at.get().elapsed() < std::time::Duration::from_millis(1500);
+            if !autohide || hovered.get() || just_shown || CONTEXT_OPEN.with(|c| c.get()) || popover_open(bar.upcast_ref()) {
                 idle_ticks = 0;
-                if !rev.reveals_child() { rev.set_reveal_child(true); }
+                if !rev.reveals_child() { let _ = &trigger2; win2.set_visible(true); rev.set_reveal_child(true); }
             } else {
                 idle_ticks += 1;
                 if idle_ticks == 6 { rev.set_reveal_child(false); }

@@ -1,5 +1,6 @@
 * { font-family: "Inter", "Noto Sans", sans-serif; }
 window.dock-window, window.menu-backdrop, window.wallpaper { background: transparent; }
+window.dock-trigger { background: rgba(0,0,0,0.01); }
 
 .dock {
   background: @cs_bg;

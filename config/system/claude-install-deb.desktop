@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Installer une appli
+Comment=Installe les fichiers .deb
+Exec=foot -T "Installer une appli" claude-install-deb %f
+Icon=system-software-install
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.debian.binary-package;application/x-deb;
