@@ -14,6 +14,8 @@ pub struct Config {
     pub accent: String,
     pub desktop_icons: bool,
     pub dock_autohide: bool,
+    /// cacher la barre quand une fenêtre est agrandie (elle revient avec la souris en bas)
+    pub dock_smart: bool,
     pub show_battery: bool,
     pub sounds: bool,
     pub startup_sound: bool,
@@ -45,7 +47,7 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new(), dock_top: false, corner: 14, transparency: false, font: "Inter".into(), cursor_theme: "Adwaita".into(), cursor_size: 24, notif_sound: "message".into(), anim_wallpaper: false, welcomed: false, show_battery: false };
+        let mut c = Config { theme: "dark".into(), wallpaper: None, pinned: claude_core::pins::defaults(), night: false, night_start: (21, 0), night_end: (7, 0), widgets: Vec::new(), city: String::new(), accent: "orange".into(), desktop_icons: true, dock_autohide: false, dock_smart: true, sounds: true, startup_sound: true, text_scale: 100, idle_screen: 10, idle_sleep: 0, dock_size: "moyen".into(), startup_apps: Vec::new(), kb_layout: "fr".into(), mouse_speed: 0, recent: Vec::new(), dock_top: false, corner: 14, transparency: false, font: "Inter".into(), cursor_theme: "Adwaita".into(), cursor_size: 24, notif_sound: "message".into(), anim_wallpaper: false, welcomed: false, show_battery: false };
         if let Ok(t) = std::fs::read_to_string(path()) {
             for l in t.lines() {
                 if let Some((k, v)) = l.split_once('=') {
@@ -61,6 +63,7 @@ impl Config {
                         "accent" => c.accent = v.trim().to_string(),
                         "desktop_icons" => c.desktop_icons = v.trim() == "1",
                         "dock_autohide" => c.dock_autohide = v.trim() == "1",
+                        "dock_smart" => c.dock_smart = v.trim() == "1",
                         "sounds" => c.sounds = v.trim() == "1",
                         "startup_sound" => c.startup_sound = v.trim() == "1",
                         "text_scale" => if let Ok(n) = v.trim().parse::<u32>() { c.text_scale = n.clamp(80, 200) },
@@ -116,6 +119,7 @@ impl Config {
         ));
         s.push_str(&format!("recent={}\n", self.recent.join(",")));
         s.push_str(&format!("show_battery={}\n", self.show_battery as u8));
+        s.push_str(&format!("dock_smart={}\n", self.dock_smart as u8));
         s.push_str(&format!(
             "dock_top={}\ncorner={}\ntransparency={}\nfont={}\ncursor_theme={}\ncursor_size={}\nnotif_sound={}\nanim_wallpaper={}\nwelcomed={}\n",
             self.dock_top as u8, self.corner, self.transparency as u8, self.font, self.cursor_theme, self.cursor_size, self.notif_sound, self.anim_wallpaper as u8, self.welcomed as u8

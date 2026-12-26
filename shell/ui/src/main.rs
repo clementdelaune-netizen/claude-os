@@ -1,4 +1,5 @@
 //! claude-shell : le bureau de Claude OS (fond d'écran, dock, menu Démarrer).
+mod capture;
 mod config;
 mod dock;
 mod guard;
@@ -258,6 +259,11 @@ fn main() -> glib::ExitCode {
         if args.iter().any(|a| a == "--settings") {
             if let Some(sh) = s2.borrow().as_ref() {
                 settings::show(sh);
+            }
+        }
+        if args.iter().any(|a| a == "--capture") {
+            if let Some(sh) = s2.borrow().as_ref() {
+                capture::show(sh);
             }
         }
         if args.iter().any(|a| a == "--clipboard") {

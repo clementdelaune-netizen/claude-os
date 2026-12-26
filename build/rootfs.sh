@@ -52,7 +52,7 @@ fi
 
 # Fichiers de Claude OS
 install -Dm755 "$W/debs/claude-shell" "$R/usr/bin/claude-shell"
-for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session claude-greeter; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
+for f in claude-lock rustyfiles-launch claude-install claude-live-welcome claude-session claude-greeter claude-capture; do install -Dm755 "$HERE/config/system/$f" "$R/usr/bin/$f"; done
 install -Dm755 "$HERE/packaging/chrome-setup/claude-chrome-setup" "$R/usr/bin/claude-chrome-setup"
 install -Dm755 "$HERE/packaging/chrome-setup/chrome-install" "$R/usr/libexec/claude-os/chrome-install"
 install -Dm644 "$HERE/packaging/chrome-setup/claude-chrome-setup.service" "$R/etc/systemd/system/claude-chrome-setup.service"
@@ -94,7 +94,7 @@ install -Dm644 "$HERE/config/system/zram-generator.conf" "$R/etc/systemd/zram-ge
 install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-4.0/settings.ini"
 install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-3.0/settings.ini"
 A="$R/usr/local/share/applications"; mkdir -p "$A"
-install -m644 "$HERE/config/system/rustyfiles.desktop" "$HERE/config/system/foot.desktop" "$HERE/config/system/install-claude-os.desktop" "$A/"
+install -m644 "$HERE/config/system/rustyfiles.desktop" "$HERE/config/system/foot.desktop" "$HERE/config/system/install-claude-os.desktop" "$HERE/config/system/claude-capture.desktop" "$A/"
 # applis techniques masquées du menu
 for id in blueman-adapters blueman-manager-applet cups system-config-printer-applet libreoffice-xsltfilter libreoffice-startcenter footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland lxpolkit org.kde.kdeconnect.sms org.kde.kdeconnect.handler org.kde.kdeconnect.daemon org.kde.kdeconnect.nonplasma org.kde.kdeconnect-settings gnome-software-local-file-packagekit org.gnome.Software.local-file display-im6.q16 bleachbit-root zathura org.pwmt.zathura; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$id" > "$A/$id.desktop"

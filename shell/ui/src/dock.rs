@@ -210,7 +210,7 @@ pub fn build(sh: &ShellRef) {
         let (rev2, strip_top2, strip2, bar2) = (rev.clone(), strip_top.clone(), strip.clone(), bar.clone());
         Rc::new(move || {
             let Some(sh) = shw.upgrade() else { return };
-            let (isz, autohide) = { let c = sh.config.borrow(); (dock_icon_size(&c.dock_size), c.dock_autohide) };
+            let (isz, autohide) = { let c = sh.config.borrow(); (dock_icon_size(&c.dock_size), c.dock_autohide || c.dock_smart) };
             logo.set_pixel_size(isz - 6);
             let top = sh.config.borrow().dock_top;
             if let Some(w) = winw.upgrade() {
@@ -344,7 +344,9 @@ pub fn build(sh: &ShellRef) {
         let (shw2, rev, bar, hovered) = (Rc::downgrade(sh), rev.clone(), bar.clone(), hovered.clone());
         let mut idle_ticks = 0u32;
         glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-            let autohide = shw2.upgrade().map(|s| s.config.borrow().dock_autohide).unwrap_or(false);
+            let (always, smart) = shw2.upgrade().map(|s| { let c = s.config.borrow(); (c.dock_autohide, c.dock_smart) }).unwrap_or((false, false));
+            // mode « intelligent » : la barre se cache seulement si une fenêtre agrandie (ou plein écran) est affichée
+            let autohide = always || (smart && windows.borrow().iter().any(|w| !w.minimized && (w.maximized || w.fullscreen)));
             if !autohide || hovered.get() || CONTEXT_OPEN.with(|c| c.get()) || popover_open(bar.upcast_ref()) {
                 idle_ticks = 0;
                 if !rev.reveals_child() { rev.set_reveal_child(true); }

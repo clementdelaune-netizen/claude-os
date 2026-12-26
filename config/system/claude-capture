@@ -1,0 +1,18 @@
+#!/bin/sh
+# Capture d'écran Claude OS.  claude-capture [ecran|zone] [délai en secondes]
+MODE="${1:-ecran}"; DELAI="${2:-0}"
+DIR="$(xdg-user-dir PICTURES 2>/dev/null)"; [ -n "$DIR" ] && [ "$DIR" != "$HOME" ] || DIR="$HOME/Images"
+DIR="$DIR/Captures"; mkdir -p "$DIR"
+F="$DIR/Capture $(date +%Y-%m-%d) à $(date +%H.%M.%S).png"
+if [ "$MODE" = zone ]; then
+  G=$(slurp -d -b 00000066 -c e2875fff -w 2) || exit 0   # Échap = annuler
+fi
+[ "$DELAI" -gt 0 ] 2>/dev/null && sleep "$DELAI"
+if [ "$MODE" = zone ]; then grim -g "$G" "$F"; else sleep 0.2; grim "$F"; fi || exit 1
+wl-copy --type image/png < "$F" 2>/dev/null
+[ -f /usr/share/sounds/freedesktop/stereo/camera-shutter.oga ] && pw-play /usr/share/sounds/freedesktop/stereo/camera-shutter.oga >/dev/null 2>&1 &
+A=$(notify-send -a "Capture" -i "$F" -A ouvrir="Ouvrir" -A dossier="Voir le dossier" "Capture d'écran enregistrée" "Copiée aussi : colle-la avec Ctrl + V.\nDans Images › Captures.")
+case "$A" in
+  ouvrir) xdg-open "$F" ;;
+  dossier) rustyfiles-launch "$DIR" ;;
+esac

@@ -1,5 +1,5 @@
 border.width: 1
-padding.height: 6
+padding.height: 8
 window.active.border.color: #3a3940
 window.inactive.border.color: #2c2b31
 window.active.title.bg.color: #2a2930
@@ -8,9 +8,8 @@ window.active.label.text.color: #f2f0ed
 window.inactive.label.text.color: #8d8a87
 window.active.button.unpressed.image.color: #f2f0ed
 window.inactive.button.unpressed.image.color: #8d8a87
-window.active.button.hover.bg.color: #3e3d45
 window.active.button.close.hover.image.color: #ffffff
-window.active.button.close.hover.bg.color: #d9534f
+window.active.button.close.hover.bg.color: #c42b1c
 menu.items.bg.color: #24232a
 menu.items.text.color: #f2f0ed
 menu.items.active.bg.color: #e2875f
@@ -20,3 +19,11 @@ osd.bg.color: #24232a
 osd.border.color: #3a3940
 osd.label.text.color: #f2f0ed
 window.label.text.justify: center
+# boutons façon Windows : larges, collés, survol rectangulaire
+window.button.width: 46
+window.button.height: 32
+window.button.spacing: 0
+window.button.hover.bg.corner-radius: 0
+window.button.hover.bg.color: #3e3d45
+window.inactive.button.close.hover.bg.color: #c42b1c
+window.inactive.button.close.hover.image.color: #ffffff

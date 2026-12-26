@@ -15,9 +15,24 @@ pub fn show(sh: &ShellRef) {
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_hexpand(true);
-    let side = gtk::StackSidebar::new();
-    side.set_stack(&stack);
-    side.set_size_request(190, -1);
+    // colonne de gauche : recherche + liste des pages
+    let side = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    side.set_size_request(210, -1);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Rechercher un paramètre"));
+    search.set_margin_top(10);
+    search.set_margin_start(8);
+    search.set_margin_end(8);
+    side.append(&search);
+    let list = gtk::ListBox::new();
+    list.add_css_class("navigation-sidebar");
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    let list_sc = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    side.append(&list_sc);
+    let none = gtk::Label::new(Some("Aucun résultat"));
+    none.add_css_class("dim");
+    none.set_visible(false);
+    side.append(&none);
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.append(&side);
     root.append(&gtk::Separator::new(gtk::Orientation::Vertical));
@@ -43,6 +58,48 @@ pub fn show(sh: &ShellRef) {
     stack.add_titled(&access_page(), Some("access"), "Accessibilité");
     stack.add_titled(&phone_page(), Some("phone"), "Téléphone");
     stack.add_titled(&about_page(sh), Some("about"), "À propos");
+    // une ligne par page ; les mots-clés servent à la recherche
+    for (name, kw) in PAGE_KEYWORDS {
+        let Some(child) = stack.child_by_name(name) else { continue };
+        let title = stack.page(&child).title().map(|t| t.to_string()).unwrap_or_default();
+        let l = gtk::Label::new(Some(&title));
+        l.set_xalign(0.0);
+        l.set_margin_top(6);
+        l.set_margin_bottom(6);
+        l.set_margin_start(6);
+        let r = gtk::ListBoxRow::new();
+        r.set_child(Some(&l));
+        r.set_widget_name(name);
+        unsafe { r.set_data("search", fold(&format!("{title} {kw}"))); r.set_data("title", fold(&title)); }
+        list.append(&r);
+    }
+    if let Some(r) = list.row_at_index(0) { list.select_row(Some(&r)); }
+    {
+        let st = stack.clone();
+        list.connect_row_selected(move |_, r| {
+            if let Some(r) = r { st.set_visible_child_name(&r.widget_name()); }
+        });
+    }
+    {
+        let (list, none) = (list.clone(), none.clone());
+        search.connect_search_changed(move |e| {
+            let q = fold(&e.text());
+            let words: Vec<String> = q.split_whitespace().map(str::to_string).collect();
+            let mut first: Option<gtk::ListBoxRow> = None;
+            let mut first_title = false;
+            let mut i = 0;
+            while let Some(r) = list.row_at_index(i) {
+                let hay: String = unsafe { r.data::<String>("search").map(|p| p.as_ref().clone()).unwrap_or_default() };
+                let ok = words.iter().all(|w| hay.contains(w.as_str()));
+                r.set_visible(ok);
+                let in_title: bool = unsafe { r.data::<String>("title").map(|p| words.iter().all(|w| p.as_ref().contains(w.as_str()))).unwrap_or(false) };
+                if ok && (first.is_none() || (in_title && !first_title)) { first = Some(r.clone()); first_title = in_title; }
+                i += 1;
+            }
+            none.set_visible(first.is_none());
+            if let Some(r) = first { if !words.is_empty() { list.select_row(Some(&r)); } }
+        });
+    }
     stack.connect_visible_child_name_notify(move |s| {
         if s.visible_child_name().as_deref() == Some("wifi") { wifi_refresh(true); }
     });
@@ -54,6 +111,36 @@ pub fn show(sh: &ShellRef) {
     });
     *sh.settings.borrow_mut() = Some(win.clone());
     win.present();
+}
+
+/// Mots-clés de chaque page, pour la recherche (sans accents, en minuscules).
+const PAGE_KEYWORDS: &[(&str, &str)] = &[
+    ("appearance", "theme sombre clair mode nuit couleur accent fond d ecran wallpaper image police texte taille"),
+    ("wifi", "internet reseau connexion sans fil mot de passe box ethernet"),
+    ("sound", "son volume audio haut-parleur micro casque musique sons systeme"),
+    ("dock", "barre des taches dock taille position cacher masquer epingler applis"),
+    ("desktop", "bureau widgets icones meteo horloge notes calendrier"),
+    ("devices", "bluetooth imprimante imprimer casque souris clavier sans fil"),
+    ("custom", "personnaliser coins arrondis transparence police curseur souris animations"),
+    ("display", "ecran luminosite veille mise en veille batterie resolution eteindre"),
+    ("startup", "demarrage applis au demarrage lancer automatiquement"),
+    ("input", "clavier souris disposition azerty vitesse pave tactile"),
+    ("datetime", "date heure fuseau horaire horloge"),
+    ("account", "compte mot de passe utilisateur nom photo connexion"),
+    ("users", "autres comptes utilisateurs ajouter invite famille"),
+    ("security", "securite pare-feu famille controle parental protection"),
+    ("updates", "mises a jour version installer nouveautes logiciels"),
+    ("access", "accessibilite loupe zoom contraste grand texte"),
+    ("phone", "telephone android smartphone partage"),
+    ("about", "a propos systeme version memoire disque processeur pc"),
+];
+
+/// Minuscules sans accents, pour comparer « ecran » et « Écran ».
+fn fold(s: &str) -> String {
+    s.to_lowercase().chars().map(|c| match c {
+        'à' | 'â' | 'ä' => 'a', 'é' | 'è' | 'ê' | 'ë' => 'e', 'î' | 'ï' => 'i', 'ô' | 'ö' => 'o', 'ù' | 'û' | 'ü' => 'u', 'ç' => 'c', '\'' | '’' => ' ',
+        c => c,
+    }).collect()
 }
 
 fn page(title: &str) -> (gtk::ScrolledWindow, gtk::Box) {
@@ -356,7 +443,15 @@ fn dock_page(sh: &ShellRef) -> gtk::ScrolledWindow {
             { let mut c = sh2.config.borrow_mut(); c.dock_autohide = s.is_active(); c.save(); }
             sh2.refresh_dock();
         });
-        v.append(&row("Cacher la barre automatiquement", Some("Elle revient quand la souris touche le bas de l'écran."), &sw));
+        v.append(&row("Toujours cacher la barre", Some("Elle revient quand la souris touche le bas de l'écran."), &sw));
+        let sm = gtk::Switch::new();
+        sm.set_active(sh.config.borrow().dock_smart);
+        let sh4 = sh.clone();
+        sm.connect_active_notify(move |s| {
+            { let mut c = sh4.config.borrow_mut(); c.dock_smart = s.is_active(); c.save(); }
+            sh4.refresh_dock();
+        });
+        v.append(&row("Cacher la barre quand une fenêtre est agrandie", Some("Elle revient quand la souris va en bas de l'écran."), &sm));
     }
     let hint = gtk::Label::new(Some("Applis épinglées dans la barre du bas. Astuce : clic droit sur une appli du menu Démarrer → « Épingler à la barre »."));
     hint.set_wrap(true);

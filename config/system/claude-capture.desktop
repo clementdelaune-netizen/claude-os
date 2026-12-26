@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Capture d'écran
+Comment=Photographier l'écran entier ou une zone
+Exec=claude-shell --capture
+Icon=applets-screenshooter
+Keywords=capture;screenshot;écran;photo;impr;
+Terminal=false
+Categories=Utility;

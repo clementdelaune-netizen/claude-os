@@ -16,6 +16,8 @@ pub struct Window {
     pub app_id: String,
     pub active: bool,
     pub minimized: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
 }
 
 pub enum Cmd {
@@ -74,6 +76,8 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
                 let vals: Vec<u32> = state.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect();
                 w.active = vals.contains(&(handle::State::Activated as u32));
                 w.minimized = vals.contains(&(handle::State::Minimized as u32));
+                w.maximized = vals.contains(&(handle::State::Maximized as u32));
+                w.fullscreen = vals.contains(&(handle::State::Fullscreen as u32));
             }
             handle::Event::Done => {
                 if let Some(w) = st.pending.remove(&id) {

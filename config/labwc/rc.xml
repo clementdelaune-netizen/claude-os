@@ -37,8 +37,9 @@
     <keybind key="W-minus"><action name="ZoomOut" /></keybind>
     <keybind key="W-KP_Subtract"><action name="ZoomOut" /></keybind>
     <keybind key="W-Escape"><action name="ToggleMagnify" /></keybind>
-    <keybind key="Print"><action name="Execute" command="sh -c 'mkdir -p ~/Images &amp;&amp; grim ~/Images/capture-$(date +%Y%m%d-%H%M%S).png'" /></keybind>
-    <keybind key="S-Print"><action name="Execute" command="sh -c 'mkdir -p ~/Images &amp;&amp; g=$(slurp) &amp;&amp; grim -g &quot;$g&quot; ~/Images/capture-$(date +%Y%m%d-%H%M%S).png'" /></keybind>
+    <keybind key="Print"><action name="Execute" command="claude-capture ecran" /></keybind>
+    <keybind key="S-Print"><action name="Execute" command="claude-capture zone" /></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="claude-capture zone" /></keybind>
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+" /></keybind>
     <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" /></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" /></keybind>
