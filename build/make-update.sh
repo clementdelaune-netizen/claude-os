@@ -25,6 +25,11 @@ install -Dm644 "$HERE/config/system/rustyfiles.desktop" "$F/usr/local/share/appl
 install -Dm644 "$HERE/config/system/claude-capture.desktop" "$F/usr/local/share/applications/claude-capture.desktop"
 install -Dm644 "$HERE/config/system/claude-install-deb.desktop" "$F/usr/local/share/applications/claude-install-deb.desktop"
 install -Dm644 "$HERE/config/system/mimeapps.list" "$F/etc/xdg/mimeapps.list"
+install -Dm755 "$HERE/config/system/libexec/install-deb" "$F/usr/libexec/claude-os/install-deb"
+install -Dm440 "$HERE/config/system/91-claude-install-deb" "$F/etc/sudoers.d/91-claude-install-deb"
+install -Dm644 "$HERE/config/system/90-claude-os.gschema.override" "$F/usr/share/glib-2.0/schemas/90-claude-os.gschema.override"
+install -Dm644 "$HERE/config/system/gtk-settings.ini" "$F/etc/gtk-4.0/settings.ini"
+install -Dm644 "$HERE/config/system/gtk-settings.ini" "$F/etc/gtk-3.0/settings.ini"
 for f in config.ini style.css layout.ui; do install -Dm644 "$HERE/config/gtklock/$f" "$F/usr/share/claude-os/gtklock/$f"; done
 mkdir -p "$F/usr/share/locale/fr/LC_MESSAGES"; python3 "$HERE/build/po2mo.py" "$HERE/config/gtklock/fr.po" "$F/usr/share/locale/fr/LC_MESSAGES/gtklock.mo"
 # paquets .deb à installer (dossier out/update-debs, optionnel)
@@ -39,6 +44,7 @@ cp -a --remove-destination "$1/files/." /
 systemctl daemon-reload || true
 systemctl reload NetworkManager >/dev/null 2>&1 || true
 update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
+glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
 systemctl enable claude-update.timer >/dev/null 2>&1 || true
 INS
 mkdir -p "$O"

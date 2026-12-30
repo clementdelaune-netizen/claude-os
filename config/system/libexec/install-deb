@@ -1,0 +1,10 @@
+#!/bin/sh
+# Lancé en administrateur sans mot de passe (voir /etc/sudoers.d/91-claude-install-deb) :
+# installe UN fichier .deb donné, rien d'autre.
+set -e
+F="$1"
+case "$F" in /*.deb) ;; *) echo "Il faut le chemin complet d'un fichier .deb" >&2; exit 2 ;; esac
+if [ ! -f "$F" ] || [ -L "$F" ]; then echo "Fichier introuvable : $F" >&2; exit 2; fi
+dpkg-deb -f "$F" Package >/dev/null 2>&1 || { echo "Ce n'est pas un fichier .deb valide" >&2; exit 2; }
+export DEBIAN_FRONTEND=noninteractive
+exec apt-get install -y -- "$F"

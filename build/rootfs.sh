@@ -96,6 +96,9 @@ install -Dm644 "$HERE/config/system/gtk-settings.ini" "$R/etc/gtk-3.0/settings.i
 A="$R/usr/local/share/applications"; mkdir -p "$A"
 install -m644 "$HERE/config/system/rustyfiles.desktop" "$HERE/config/system/foot.desktop" "$HERE/config/system/install-claude-os.desktop" "$HERE/config/system/claude-capture.desktop" "$HERE/config/system/claude-install-deb.desktop" "$A/"
 install -Dm644 "$HERE/config/system/mimeapps.list" "$R/etc/xdg/mimeapps.list"
+install -Dm755 "$HERE/config/system/libexec/install-deb" "$R/usr/libexec/claude-os/install-deb"
+install -Dm440 "$HERE/config/system/91-claude-install-deb" "$R/etc/sudoers.d/91-claude-install-deb"
+install -Dm644 "$HERE/config/system/90-claude-os.gschema.override" "$R/usr/share/glib-2.0/schemas/90-claude-os.gschema.override"
 # applis techniques masquées du menu
 for id in blueman-adapters blueman-manager-applet cups system-config-printer-applet libreoffice-xsltfilter libreoffice-startcenter footclient foot-server org.codeberg.dnkl.footclient org.codeberg.dnkl.foot-server org.codeberg.dnkl.foot calamares calamares-install-debian xdg-desktop-portal-gtk nm-applet directlook vkcube vkcubepp vkcube-wayland lxpolkit org.kde.kdeconnect.sms org.kde.kdeconnect.handler org.kde.kdeconnect.daemon org.kde.kdeconnect.nonplasma org.kde.kdeconnect-settings gnome-software-local-file-packagekit org.gnome.Software.local-file display-im6.q16 bleachbit-root zathura org.pwmt.zathura; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' "$id" > "$A/$id.desktop"
@@ -122,6 +125,7 @@ usermod -aG video,render,input "$(id -un _greetd 2>/dev/null || echo greeter)" 2
 # demarrage plus rapide : pas d attente du reseau
 systemctl mask NetworkManager-wait-online.service systemd-networkd-wait-online.service >/dev/null 2>&1 || true
 systemctl enable ufw.service power-profiles-daemon.service claude-update.timer >/dev/null 2>&1 || true
+glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || true
 printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
 # réseau : NetworkManager gère tout
 mkdir -p /etc/NetworkManager/conf.d; printf "[keyfile]\nunmanaged-devices=none\n" > /etc/NetworkManager/conf.d/10-claude.conf

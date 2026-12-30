@@ -23,6 +23,8 @@ pub struct Window {
 pub enum Cmd {
     /// Donne le focus, ou réduit si la fenêtre est déjà active.
     Click(u32),
+    /// Donne le focus (sans jamais réduire) : choix dans la liste des fenêtres.
+    Focus(u32),
     Close(u32),
 }
 
@@ -120,6 +122,12 @@ pub fn start(updates: Sender<Vec<Window>>, cmds: Receiver<Cmd>) {
                                 h.unset_minimized();
                                 h.activate(seat);
                             }
+                        }
+                    }
+                    Cmd::Focus(id) => {
+                        if let (Some(h), Some(seat)) = (st.handles.get(&id), &st.seat) {
+                            h.unset_minimized();
+                            h.activate(seat);
                         }
                     }
                     Cmd::Close(id) => {

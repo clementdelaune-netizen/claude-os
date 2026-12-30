@@ -1,0 +1,2 @@
+# Installer une appli .deb sans mot de passe (double-clic sur le fichier)
+%sudo ALL=(root) NOPASSWD: /usr/libexec/claude-os/install-deb

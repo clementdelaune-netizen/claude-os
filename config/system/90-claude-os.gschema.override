@@ -1,0 +1,3 @@
+# Boutons des fenêtres comme Windows pour les applis qui dessinent leur propre barre de titre
+[org.gnome.desktop.wm.preferences]
+button-layout='appmenu:minimize,maximize,close'

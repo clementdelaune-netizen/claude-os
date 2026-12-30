@@ -76,6 +76,32 @@ fn matches_in(apps: &[App], w: &Window, id: &str) -> bool {
 }
 
 /// Petit menu contextuel (clic droit) sous forme de liste de boutons.
+/// Traits sous l'icône : un par fenêtre ouverte (3 au plus), comme Windows.
+fn window_dots(open: &[Window]) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+    row.set_halign(gtk::Align::Center);
+    let n = open.len().clamp(1, 3);
+    for _ in 0..n {
+        let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        dot.add_css_class("dot");
+        if open.iter().any(|w| w.active) { dot.add_css_class("active"); }
+        row.append(&dot);
+    }
+    row.set_opacity(if open.is_empty() { 0.0 } else { 1.0 });
+    row
+}
+
+/// Liste des fenêtres d'une appli, pour choisir laquelle afficher.
+fn window_list(anchor: &gtk::Button, open: &[Window], cmd_tx: &Rc<mpsc::Sender<Cmd>>) {
+    let titles: Vec<String> = open.iter().map(|w| if w.title.is_empty() { w.app_id.clone() } else if w.title.chars().count() > 45 { format!("{}…", w.title.chars().take(44).collect::<String>()) } else { w.title.clone() }).collect();
+    let mut items: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
+    for (w, t) in open.iter().zip(titles.iter()) {
+        let (c, id) = (cmd_tx.clone(), w.id);
+        items.push((t.as_str(), Box::new(move || { let _ = c.send(Cmd::Focus(id)); })));
+    }
+    context_menu(anchor, items);
+}
+
 pub fn context_menu(anchor: &impl IsA<gtk::Widget>, items: Vec<(&str, Box<dyn Fn()>)>) {
     let pop = gtk::Popover::new();
     pop.add_css_class("panel");
@@ -294,14 +320,7 @@ pub fn build(sh: &ShellRef) {
                 b.add_css_class("dock-item");
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 col.append(&icon_image(app.as_ref().and_then(|a| a.icon.as_deref()).or(Some(id)), isz));
-                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-                dot.add_css_class("dot");
-                dot.set_halign(gtk::Align::Center);
-                dot.set_opacity(if open.is_empty() { 0.0 } else { 1.0 });
-                if open.iter().any(|w| w.active) {
-                    dot.add_css_class("active");
-                }
-                col.append(&dot);
+                col.append(&window_dots(&open));
                 b.set_child(Some(&col));
                 match &app {
                     Some(a) => b.set_tooltip_text(Some(&a.name)),
@@ -327,8 +346,10 @@ pub fn build(sh: &ShellRef) {
                 }
                 let cmd_tx = cmd_tx.clone();
                 let id = id.to_string();
-                b.connect_clicked(move |_| {
-                    if let Some(w) = open.first() {
+                b.connect_clicked(move |b| {
+                    if open.len() > 1 {
+                        window_list(b, &open, &cmd_tx);
+                    } else if let Some(w) = open.first() {
                         let _ = cmd_tx.send(Cmd::Click(w.id));
                     } else if let Some(a) = &app {
                         util::spawn(&app_cmdline(a));
@@ -338,7 +359,12 @@ pub fn build(sh: &ShellRef) {
                 });
                 pinned_box.append(&b);
             }
-            for w in wins.iter().filter(|w| !pinned.iter().any(|p| matches_in(&apps, w, p))) {
+            let others: Vec<&Window> = wins.iter().filter(|w| !pinned.iter().any(|p| matches_in(&apps, w, p))).collect();
+            let mut seen: Vec<String> = Vec::new();
+            for w in others.iter().copied() {
+                if seen.contains(&w.app_id) { continue; }
+                seen.push(w.app_id.clone());
+                let group: Vec<Window> = others.iter().filter(|o| o.app_id == w.app_id).map(|o| (*o).clone()).collect();
                 let app = window_app(&apps, w);
                 let b = gtk::Button::new();
                 b.add_css_class("dock-item");
@@ -346,18 +372,13 @@ pub fn build(sh: &ShellRef) {
                 let icon = app.and_then(|a| a.icon.clone()).unwrap_or_else(|| w.app_id.clone());
                 let img = icon_image(Some(&icon), isz);
                 col.append(&img);
-                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-                dot.add_css_class("dot");
-                dot.set_halign(gtk::Align::Center);
-                if w.active {
-                    dot.add_css_class("active");
-                }
-                col.append(&dot);
+                col.append(&window_dots(&group));
                 b.set_child(Some(&col));
-                b.set_tooltip_text(Some(if w.title.is_empty() { &w.app_id } else { &w.title }));
+                let name = app.map(|a| a.name.clone()).unwrap_or_else(|| if w.title.is_empty() { w.app_id.clone() } else { w.title.clone() });
+                b.set_tooltip_text(Some(&if group.len() > 1 { format!("{} ({} fenêtres)", name, group.len()) } else { name }));
                 let id = w.id;
                 let cmd_tx1 = cmd_tx.clone();
-                b.connect_clicked(move |_| { let _ = cmd_tx1.send(Cmd::Click(id)); });
+                b.connect_clicked(move |b| { if group.len() > 1 { window_list(b, &group, &cmd_tx1); } else { let _ = cmd_tx1.send(Cmd::Click(id)); } });
                 // clic du milieu : fermer
                 let mid = gtk::GestureClick::new();
                 mid.set_button(2);
